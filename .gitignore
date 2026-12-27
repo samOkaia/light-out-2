@@ -1,0 +1,5 @@
+game/.godot/
+build/
+review/tmp/
+__pycache__/
+.DS_Store
