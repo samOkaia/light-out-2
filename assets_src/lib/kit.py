@@ -15,20 +15,17 @@ class Part:
     """Collects bevelled pieces in one mesh; each face has a material name, each vertex a bone."""
     def __init__(s, name):
         s.name, s.bm, s.mats = name, bmesh.new(), []
-        s.bone = None; s.layer = s.bm.verts.layers.int.new('bone'); s.bones = []
+        s.bone = None; s.layer = s.bm.verts.layers.int.new('piece'); s.pieces = []; s.frame = Matrix()
     def _mi(s, m):
         if m not in s.mats: s.mats.append(m)
         return s.mats.index(m)
-    def _add(s, bm, m, M=None, bevel=0.0, seg=1):
+    def _add(s, bm, m, M=None, bevel=0.0, seg=1, fix=True):
         if bevel:
             es = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > 0.5]
             bmesh.ops.bevel(bm, geom=es, offset=bevel, segments=seg, affect='EDGES', clamp_overlap=True)
-        if M: bm.transform(M)
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        mi = s._mi(m); bi = -1
-        if s.bone:
-            if s.bone not in s.bones: s.bones.append(s.bone)
-            bi = s.bones.index(s.bone)
+        if fix: bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.transform(s.frame @ M if M else s.frame)
+        mi = s._mi(m); bi = len(s.pieces); s.pieces.append(s.bone)   # bone name, or function(position) -> {bone: weight}
         vs = {}
         for v in bm.verts:
             n = s.bm.verts.new(v.co); n[s.layer] = bi; vs[v] = n
@@ -72,6 +69,40 @@ class Part:
         bm.faces.new(rings[0][::-1]); bm.faces.new(rings[-1])
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
         s._add(bm, m, xf(at, rot))
+    def wall(s, m, w, z0, z1, holes, depth=.22, reveal=None):
+        """Front wall in the XZ plane facing -Y, with real openings and their inner sides. holes: (x0, x1, z0, z1)"""
+        us = sorted({-w/2, w/2, *[h[0] for h in holes], *[h[1] for h in holes]})
+        zs = sorted({z0, z1, *[h[2] for h in holes], *[h[3] for h in holes]})
+        bm = bmesh.new(); V = {}
+        def v(x, y, z):
+            k = (round(x,4), y, round(z,4))
+            if k not in V: V[k] = bm.verts.new((x, y, z))
+            return V[k]
+        inside = lambda x, z: any(a < x < b and c < z < d for a, b, c, d in holes)
+        for a, b in zip(us, us[1:]):
+            for c, d in zip(zs, zs[1:]):
+                if not inside((a+b)/2, (c+d)/2): bm.faces.new((v(a,0,c), v(b,0,c), v(b,0,d), v(a,0,d)))
+        s._add(bm, m, fix=False)
+        bm = bmesh.new()
+        for a, b, c, d in holes:
+            f = [bm.verts.new(p) for p in ((a,0,c),(b,0,c),(b,0,d),(a,0,d))]; r = [bm.verts.new((q.co.x, depth, q.co.z)) for q in f]
+            for i in range(4): j = (i+1)%4; bm.faces.new((f[j], f[i], r[i], r[j]))
+        s._add(bm, reveal or m, fix=False)
+    def quad(s, m, x0, x1, z0, z1, y=0):
+        bm = bmesh.new(); bm.faces.new([bm.verts.new(p) for p in ((x0,y,z0),(x1,y,z0),(x1,y,z1),(x0,y,z1))])
+        s._add(bm, m, fix=False)
+    def text(s, m, txt, h, at, r=None, tube=False, track=.28):
+        """Own stroke alphabet: round neon tube or flat painted strokes. Centred on x."""
+        k = h/6; r = r or h*.07; adv = [ (3 if c in 'I ' else 4)*k + h*track*.6 for c in txt]; x = at[0]-(sum(adv)-h*track*.6)/2
+        for c, a in zip(txt, adv):
+            for line in GLYPH.get(c, []):
+                pts = [(x+px*k, at[1], at[2]+pz*k) for px, pz in line]
+                for p, q in zip(pts, pts[1:]):
+                    if tube: s.tube(m, p, q, r, 6)
+                    else:
+                        d = Vector(q)-Vector(p); L = d.length
+                        s.box(m, (L+2*r, .03, 2*r), tuple((Vector(p)+Vector(q))/2), (0, -math.atan2(d.z, d.x), 0), 0)
+            x += a
     def build(s, arm=None, outline=True, smooth_angle=0.6):
         obs = []
         for shell in ([False, True] if outline else [False]):
@@ -82,8 +113,7 @@ class Part:
                 bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in skip], context='FACES')
                 if not bm.faces: continue
             me = bpy.data.meshes.new(s.name + ('_line' if shell else ''))
-            lay = bm.verts.layers.int['bone']
-            groups = [(v.index, v[lay]) for v in bm.verts] if arm else []
+            lay = bm.verts.layers.int['piece']
             bm.verts.index_update(); groups = [(v.index, v[lay]) for v in bm.verts]
             if not shell: 
                 for e in bm.edges: e.smooth = len(e.link_faces)==2 and e.calc_face_angle(0) < smooth_angle
@@ -95,8 +125,13 @@ class Part:
             ob = bpy.data.objects.new(me.name, me); bpy.context.scene.collection.objects.link(ob)
             if not shell: box_uv(me)
             if arm:
-                for i, b in enumerate(s.bones):
-                    g = ob.vertex_groups.new(name=b); g.add([v for v, k in groups if k == i], 1.0, 'REPLACE')
+                vg = {}
+                for v, k in groups:
+                    b = s.pieces[k]
+                    ws = b(me.vertices[v].co) if callable(b) else {b: 1.0}
+                    for n, w in ws.items():
+                        if n not in vg: vg[n] = ob.vertex_groups.new(name=n)
+                        vg[n].add([v], w, 'REPLACE')
                 ob.parent = arm; ob.modifiers.new('arm', 'ARMATURE').object = arm
             obs.append(ob)
         s.bm.free(); return obs
@@ -133,3 +168,16 @@ def export(name):
         export_animations=True, export_animation_mode='ACTIONS', export_materials='EXPORT', export_force_sampling=True)
     tris = sum(len(q.vertices)-2 for o in bpy.data.objects if o.type == 'MESH' for q in o.data.polygons)
     print(f'{name}: {tris} triangles including outline shell, {os.path.getsize(p)//1024} KB')
+
+GLYPH = {
+ 'A': [[(0,0),(0,4),(2,6),(4,4),(4,0)],[(0,2.4),(4,2.4)]], 'B': [[(0,0),(0,6),(3,6),(4,5),(4,4),(3,3.2),(0,3.2)],[(3,3.2),(4,2.2),(4,1),(3,0),(0,0)]],
+ 'C': [[(4,5),(3,6),(1,6),(0,5),(0,1),(1,0),(3,0),(4,1)]], 'D': [[(0,0),(0,6),(2.6,6),(4,4.6),(4,1.4),(2.6,0),(0,0)]],
+ 'E': [[(4,6),(0,6),(0,0),(4,0)],[(0,3.2),(3,3.2)]], 'F': [[(4,6),(0,6),(0,0)],[(0,3.2),(3,3.2)]],
+ 'G': [[(4,5),(3,6),(1,6),(0,5),(0,1),(1,0),(4,0),(4,2.8),(2.4,2.8)]], 'H': [[(0,0),(0,6)],[(4,0),(4,6)],[(0,3.2),(4,3.2)]],
+ 'I': [[(1.5,0),(1.5,6)]], 'K': [[(0,0),(0,6)],[(4,6),(0,2.8)],[(1.4,3.9),(4,0)]], 'L': [[(0,6),(0,0),(4,0)]],
+ 'M': [[(0,0),(0,6),(2,3.4),(4,6),(4,0)]], 'N': [[(0,0),(0,6),(4,0),(4,6)]], 'O': [[(1,0),(0,1),(0,5),(1,6),(3,6),(4,5),(4,1),(3,0),(1,0)]],
+ 'P': [[(0,0),(0,6),(3,6),(4,5),(4,3.8),(3,2.8),(0,2.8)]], 'Q': [[(1,0),(0,1),(0,5),(1,6),(3,6),(4,5),(4,1),(3,0),(1,0)],[(2.5,1.6),(4.2,-.4)]],
+ 'R': [[(0,0),(0,6),(3,6),(4,5),(4,3.8),(3,2.8),(0,2.8)],[(2,2.8),(4,0)]], 'S': [[(4,5),(3,6),(1,6),(0,5),(0,4),(1,3.2),(3,2.8),(4,2),(4,1),(3,0),(1,0),(0,1)]],
+ 'T': [[(0,6),(4,6)],[(2,6),(2,0)]], 'U': [[(0,6),(0,1),(1,0),(3,0),(4,1),(4,6)]], 'V': [[(0,6),(2,0),(4,6)]], 'W': [[(0,6),(1,0),(2,3.4),(3,0),(4,6)]],
+ 'X': [[(0,0),(4,6)],[(0,6),(4,0)]], 'Y': [[(0,6),(2,3),(4,6)],[(2,3),(2,0)]], 'Z': [[(0,6),(4,6),(0,0),(4,0)]], '&': [[(4,0),(1,4.6),(1.6,6),(2.8,5),(0,2),(1,0),(2.4,0),(4,2.4)]],
+}
