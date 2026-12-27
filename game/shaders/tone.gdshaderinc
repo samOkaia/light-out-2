@@ -11,5 +11,5 @@ float painted(float v, float brush) {
 vec3 cotangent(vec3 n, vec3 p, vec2 uv, vec2 slope) {
 	vec3 dp1 = dFdx(p), dp2 = dFdy(p); vec2 du1 = dFdx(uv), du2 = dFdy(uv);
 	vec3 a = cross(dp2, n), b = cross(n, dp1); vec3 T = a * du1.x + b * du2.x; vec3 B = a * du1.y + b * du2.y;
-	float m = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-12)); return normalize(n - (T * m * slope.x + B * m * slope.y) * sign(dot(cross(dp1, dp2), n) + 1e-9));
+	float m = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-12)); return normalize(n + (T * m * slope.x + B * m * slope.y) * sign(dot(cross(dp1, dp2), n) + 1e-9));
 }

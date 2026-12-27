@@ -21,7 +21,6 @@ def save(name, x, peak=.8, loop=False):
     with wave.open(os.path.join(D, name+'.wav'), 'wb') as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((x*32767).astype('<i2').tobytes())
     print(f'{name:10s} {len(x)/SR:5.2f} s  loudness {20*np.log10(np.sqrt((x**2).mean())):6.1f} dB  peak {peak}')
-t = T(4); save('buzz', bp(N(4), 90, 240)*.4+np.sin(2*np.pi*100*t)*.6+np.sin(2*np.pi*200*t)*.18, .25, True)   # soft hum, no harsh overtones
 for i, k in enumerate((1, 1.08)):
     t = T(.5); save(f'shot{i}', room(N(.5)*env(t,.0005,.018)*1.3+bp(N(.5),hi=900)*env(t,.001,.07)*2.2+sweep(t,190*k,48,.03)*env(t,.001,.10)*1.6, .9, .30), .9)
 t = T(.35); save('eshot', room(bp(N(.35),500,5000)*env(t,.0005,.03)*1.5+sweep(t,420,120,.02)*env(t,.001,.05), .7, .35), .7)

@@ -10,19 +10,19 @@ func _ready() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY; env.sky = Sky.new(); env.sky.sky_material = _sky(); env.sky.radiance_size = Sky.RADIANCE_SIZE_32
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("5c7196"); env.ambient_light_energy = 0.42
+	env.ambient_light_color = Color("5f7fbe"); env.ambient_light_energy = 1.9
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	env.fog_enabled = true; env.fog_light_color = Color("131d33"); env.fog_density = 0.012; env.fog_sky_affect = 0.0
+	env.fog_enabled = true; env.fog_light_color = Color("1a2c54"); env.fog_density = 0.011; env.fog_sky_affect = 0.0
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC; env.tonemap_exposure = 1.25; env.tonemap_white = 5.0
 	env.adjustment_enabled = true; env.adjustment_contrast = 1.12; env.adjustment_saturation = .92
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
-	var moon := DirectionalLight3D.new(); moon.rotation = Vector3(-0.95, 0.55, 0); moon.light_color = Color("8fa9dc"); moon.light_energy = 0.55
+	var moon := DirectionalLight3D.new(); moon.rotation = Vector3(-0.95, 0.55, 0); moon.light_color = Color("86a8ee"); moon.light_energy = 1.25
 	moon.shadow_enabled = true; moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS; moon.directional_shadow_max_distance = 60; add_child(moon)
 	add_child(mirror)
 	var s: Node3D = preload("res://assets/street.glb").instantiate(); add_child(s); Mats.apply(s)
-	_ground(Vector3(0, 0, -25), Vector2(7.24, 60), "sett", .47, "74767c")
-	for x in [-4.87, 4.87]: _ground(Vector3(x, 0.14, -25), Vector2(2.5, 60), "slab", .36, "7c7d80")
-	_ground(Vector3(-12.6, 0.141, -30), Vector2(13.2, 4.0), "sett", .50, "66686e")
+	_ground(Vector3(0, 0, -25), Vector2(7.24, 60), "sett", .64, "74767c")
+	for x in [-4.87, 4.87]: _ground(Vector3(x, 0.14, -25), Vector2(2.5, 60), "slab", .46, "7c7d80")
+	_ground(Vector3(-12.6, 0.141, -30), Vector2(13.2, 4.0), "sett", .66, "66686e")
 	_box(Vector3(0, -0.5, -25), Vector3(60, 1, 90)); 
 	for x in [-5.0, 5.0]: _box(Vector3(x, 0.07, -25), Vector3(2.76, 0.14, 60))
 	_box(Vector3(-12.6, 0.07, -30), Vector3(13.2, 0.14, 4))

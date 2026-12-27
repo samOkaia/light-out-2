@@ -13,11 +13,13 @@ window/size/viewport_height=860
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/dpi/allow_hidpi=true
+window/size/mode.macos=2
 window/vsync/vsync_mode=1
 
 [physics]
 3d/physics_engine="Jolt Physics"
 common/physics_interpolation=true
+common/physics_ticks_per_second=120
 
 [layer_names]
 3d_physics/layer_1="world"
@@ -42,6 +44,7 @@ environment/defaults/default_clear_color=Color(0.03, 0.05, 0.12, 1)
 texture={
 "mipmaps/generate": true,
 "compress/mode": 2,
+"process/fix_alpha_border": false,
 "compress/high_quality": false,
 "detect_3d/compress_to": 0
 }

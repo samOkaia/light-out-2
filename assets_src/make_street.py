@@ -33,7 +33,9 @@ def shop(p, W, name, kind, sign, awn):
     n = max(2, round((wx1-wx0)/1.1)); cw = (wx1-wx0)/n
     if kind == 'shutter':
         p.box('shutter', (wx1-wx0,.05,2.15), ((wx0+wx1)/2,.12,1.825), bevel=0)
+        for q in range(24): p.box('shutter', (wx1-wx0-.04,.035,.062), ((wx0+wx1)/2,.085,.80+q*.0895), (.32,0,0), bevel=0)
         p.box('iron_dark', (wx1-wx0,.12,.10), ((wx0+wx1)/2,.08,.80))
+        for q in (wx0+.05,wx1-.05): p.box('iron_dark', (.09,.12,2.15), (q,.09,1.825), bevel=.01)
         p.box('iron', (.22,.05,.10), ((wx0+wx1)/2,.03,.92))
     else:
         p.quad('glow_shop' if kind == 'lit' else 'glass_dark', wx0, wx1, .75, 2.9, .34)
