@@ -5,6 +5,7 @@ uniform vec3 base : source_color = vec3(0.3);
 uniform vec3 base2 : source_color = vec3(0.2);
 uniform float wear = 0.35;
 uniform float gloss = 0.2;
+uniform float lift = 0.0; // readable in the dark: work clothes catch every bit of light
 uniform int pattern = 0; // 1 brick 2 cobble 3 boards 4 slabs 5 shutter ribs
 uniform sampler2D paint : filter_linear_mipmap_anisotropic, repeat_enable;
 instance uniform float flash : instance_index(0) = 0.0;
@@ -41,7 +42,7 @@ void fragment() {
 	ALBEDO = c;
 	ROUGHNESS = clamp(1.0 - gloss - (t2.b - 0.5) * 0.15, 0.05, 1.0);
 	SPECULAR = 0.4;
-	EMISSION = vec3(flash) * vec3(1.0, 0.9, 0.75);
+	EMISSION = c * lift * 0.55 + vec3(flash) * vec3(1.0, 0.9, 0.75);
 }
 float bands(float x) {
 	float a = fwidth(x) * 0.7 + 0.002;

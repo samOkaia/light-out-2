@@ -1,8 +1,8 @@
 shader_type spatial;
 render_mode unshaded, cull_front, shadows_disabled;
 // Real geometry pushed outward: gets the same edge smoothing as everything else and cannot shimmer.
-uniform float px = 1.9;       // width in pixels at a picture height of 1000
-uniform float max_m = 0.028;  // never thicker than this in metres
+uniform float px = 2.6;       // width in pixels at a picture height of 1000
+uniform float max_m = 0.034;  // never thicker than this in metres
 uniform float min_m = 0.0012;
 uniform vec3 ink : source_color = vec3(0.012, 0.016, 0.035);
 void vertex() {

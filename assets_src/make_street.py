@@ -29,7 +29,7 @@ def shop(p, W, name, kind, sign, awn):
     """Ground floor, 3.6 m high: pilasters, door, display window, fascia with its name."""
     H = 3.55; door = -W/2+1.55 if kind != 'shutter' else W/2-1.4; dw = 1.05
     wx0, wx1 = (door+dw/2+.35, W/2-.65) if door < 0 else (-W/2+.65, door-dw/2-.35)
-    p.wall('shop_'+sign, W, 0, H, [(door-dw/2,door+dw/2,.0,2.35),(door-dw/2,door+dw/2,2.45,2.9),(wx0,wx1,.75,2.9)], .30)
+    p.wall('shop_'+sign, W, 0, H, [(door-dw/2,door+dw/2,.0,2.35),(door-dw/2,door+dw/2,2.45,2.9),(wx0,wx1,.75,2.9)], .36)
     n = max(2, round((wx1-wx0)/1.1)); cw = (wx1-wx0)/n
     if kind == 'shutter':
         p.box('shutter', (wx1-wx0,.05,2.15), ((wx0+wx1)/2,.12,1.825), bevel=0)
@@ -79,7 +79,7 @@ def building(name, side, y0, y1, floors, wallm, shopname, kind, sign, awn, wstyl
     p.box('stone', (W+.06,.55,.20), (0,-.22,top), bevel=.03); p.box('stone_dark', (W,.36,.16), (0,-.13,top-.17), bevel=.02)
     for i in range(int(W/.75)): p.box('stone', (.16,.34,.30), (-W/2+.4+i*.75,-.16,top-.34), bevel=.02)
     p.box(wallm, (W,.3,.8), (0,.18,top+.45), bevel=0); p.box('stone', (W+.04,.42,.10), (0,.16,top+.88), bevel=.015)
-    p.box(wallm, (W-.02,7,top+.2), (0,3.75,(top+.2)/2), bevel=0)
+    p.box(wallm, (W-.02,6.6,top+.2), (0,4.0,(top+.2)/2), bevel=0)
     # quoins on both ends, drain pipe
     for k in range(int((top-3.7)/.5)):
         for s in (-1,1): p.box('stone_dark', (.42 if k%2 else .28,.06,.42), (s*(W/2-(.21 if k%2 else .14)),-.03,3.98+k*.5), bevel=.012)
@@ -124,7 +124,7 @@ building('R5', 1, 41, 53, 3, 'brick_red', 'LOANS', 'dark', 'blue', False, 'flat'
 
 # ---- Hotel Adequate closes the street
 p = kit.Part('Hotel'); p.frame = Matrix.Translation((0,53,.14)); W = 14; fh = 3.2; holes=[]; wins=[]
-p.wall('stone_dark', W, 0, 4.4, [(-1.6,1.6,0,3.1),(-5.4,-2.6,.9,3.1),(2.6,5.4,.9,3.1)], .35)
+p.wall('stone_dark', W, 0, 4.4, [(-1.6,1.6,0,3.1),(-5.4,-2.6,.9,3.1),(2.6,5.4,.9,3.1)], .42)
 for f in range(4):
     for x in (-4.9,-3.1,0,3.1,4.9):
         w = 1.9 if x == 0 else 1.1; z = 4.5+f*fh+.8; holes.append((x-w/2,x+w/2,z,z+1.85)); wins.append((x,z,w,f))
@@ -151,7 +151,7 @@ p.text('glow_neonred', 'ADEQUATE', .30, (0,-2.45,3.50), r=.018, tube=True)
 # roof
 p.box('stone', (W+.5,.9,.3), (0,-.3,18), bevel=.05); p.box('stone_dark', (W,.5,.25), (0,-.16,17.7), bevel=.03)
 for i in range(16): p.box('stone', (.24,.6,.5), (-W/2+.5+i*.867,-.25,17.4), bevel=.03)
-p.poly('slate', [(-W/2,18.1),(-W/2+1.3,20.6),(W/2-1.3,20.6),(W/2,18.1)], 7, (0,3.6,0)); p.box('brick_hotel', (W-.02,7,18), (0,3.86,9), bevel=0)
+p.poly('slate', [(-W/2,18.1),(-W/2+1.3,20.6),(W/2-1.3,20.6),(W/2,18.1)], 7, (0,3.6,0)); p.box('brick_hotel', (W-.02,6.6,18), (0,4.1,9), bevel=0)
 for x in (-3.6,0,3.6): p.box('slate', (1.5,.8,1.7), (x,-.1,19.1), bevel=.02); p.quad('glow_win' if x == 3.6 else 'glass_dark', x-.4, x+.4, 18.6, 19.6, -.52); p.poly('stone', [(-.9,0),(0,.6),(.9,0)], .9, (x,-.12,19.95), bevel=.02)
 # tall sign on the left corner of the hotel
 sx = -2.05

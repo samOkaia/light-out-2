@@ -69,6 +69,25 @@ class Part:
         bm.faces.new(rings[0][::-1]); bm.faces.new(rings[-1])
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
         s._add(bm, m, xf(at, rot))
+    def loft(s, m, rings, n=12, sq=1.0, bevel=0.0):
+        """Rings of (x, y, z, rx, ry), stacked in Z. sq < 1 makes the section squarer."""
+        bm = bmesh.new(); L = []
+        se = lambda c: math.copysign(abs(c)**sq, c)
+        for x, y, z, rx, ry in rings:
+            L.append([bm.verts.new((x+rx*se(math.cos(2*math.pi*(i+.5)/n)), y+ry*se(math.sin(2*math.pi*(i+.5)/n)), z)) for i in range(n)])
+        for a, b in zip(L, L[1:]):
+            for i in range(n): bm.faces.new((a[i], a[(i+1)%n], b[(i+1)%n], b[i]))
+        bm.faces.new(L[0][::-1]); bm.faces.new(L[-1]); s._add(bm, m, None, bevel)
+    def limb(s, m, pts, n=8, up=(0,1,0)):
+        """Bent tube: pts of (x, y, z, r, flat). Rings follow the direction."""
+        bm = bmesh.new(); L = []; P = [Vector(q[:3]) for q in pts]
+        for i, q in enumerate(pts):
+            d = (P[min(i+1,len(P)-1)]-P[max(i-1,0)]).normalized(); u = d.cross(Vector(up)).normalized(); v = u.cross(d)
+            r = q[3]; fl = q[4] if len(q) > 4 else 1
+            L.append([bm.verts.new(P[i]+u*r*math.cos(2*math.pi*(k+.5)/n)+v*r*fl*math.sin(2*math.pi*(k+.5)/n)) for k in range(n)])
+        for a, b in zip(L, L[1:]):
+            for i in range(n): bm.faces.new((a[i], a[(i+1)%n], b[(i+1)%n], b[i]))
+        bm.faces.new(L[0][::-1]); bm.faces.new(L[-1]); s._add(bm, m)
     def wall(s, m, w, z0, z1, holes, depth=.22, reveal=None):
         """Front wall in the XZ plane facing -Y, with real openings and their inner sides. holes: (x0, x1, z0, z1)"""
         us = sorted({-w/2, w/2, *[h[0] for h in holes], *[h[1] for h in holes]})
