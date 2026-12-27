@@ -1,48 +1,47 @@
 shader_type spatial;
-// Wet ground: cobbles or slabs, puddles that mirror the street (mirror picture drawn by mirror.gd).
-uniform vec3 base : source_color = vec3(0.10, 0.12, 0.19);
-uniform vec3 base2 : source_color = vec3(0.05, 0.065, 0.12);
-uniform vec2 stone = vec2(0.24, 0.15);
-uniform float puddle = 0.52;
+#include "tone.gdshaderinc"
+// Wet stone. Water fills the joints and low spots first, so puddles have real shores; the street is mirrored in it.
+uniform sampler2D tex_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_n : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D paint : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D mirror : source_color, filter_linear, repeat_disable;
-varying vec3 wp;
+uniform vec3 tint : source_color = vec3(0.45, 0.47, 0.52);
+uniform float tile = 2.4;
+uniform float water = 0.5;
+varying vec3 wp; varying float rough; varying float brush; varying float pool;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	vec2 uv = wp.xz;
-	float row = floor(uv.y / stone.y);
-	vec2 q = vec2(uv.x + row * 0.5 * stone.x, uv.y);
-	vec2 cell = floor(q / stone);
-	vec2 d = (0.5 - abs(fract(q / stone) - 0.5)) * stone;
-	vec2 aw = max(fwidth(uv), vec2(0.0005));
-	vec2 l = (1.0 - smoothstep(vec2(0.009) - aw * 0.5, vec2(0.009) + aw * 0.5, d)) * clamp(vec2(0.05) / aw, 0.0, 1.0);
-	float line = max(l.x, l.y);
-	vec3 t = texture(paint, uv * 0.045).rgb;
-	vec3 t2 = texture(paint, uv * 0.4).rgb;
-	float pf = t.r + (t2.r - 0.5) * 0.12;
-	float pa = fwidth(pf) + 0.004;
-	float wet = smoothstep(puddle - pa, puddle + pa, pf);
-	float id = floor(hash(cell) * 4.0) / 3.0;
-	vec3 c = mix(base, base2, 0.25 + 0.5 * id);
-	c = mix(c, base2 * 0.35, line * (1.0 - wet * 0.75));
-	float edge = 1.0 - smoothstep(0.0, 0.012 + pa, abs(pf - puddle));
-	c *= mix(1.0, 0.42, wet);
-	c *= 1.0 - edge * 0.45;
-	// mirror
-	float rip = sin(uv.x * 23.0 + TIME * 1.7) * sin(uv.y * 19.0 - TIME * 1.3);
-	vec2 off = vec2(rip * 0.0012, rip * 0.004) * wet + (hash(cell) - 0.5) * vec2(0.006, 0.05) * (1.0 - wet);
-	vec3 r = texture(mirror, vec2(SCREEN_UV.x, 1.0 - SCREEN_UV.y) + off).rgb;
-	float fr = mix(0.25, 1.0, pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.0));
-	ALBEDO = c;
-	ROUGHNESS = mix(0.55, 0.12, wet);
-	EMISSION = r * fr * mix(0.34 * (1.0 - line), 0.85, wet);
+vec2 drops(vec2 p, float t) { // rings where rain lands
+	vec2 o = vec2(0.0);
+	for (int i = 0; i < 2; i++) {
+		vec2 q = p * (i == 0 ? 2.6 : 3.7) + float(i) * 7.7; vec2 c = floor(q); float h = hash(c + float(i)); float k = fract(t * 1.15 + h); float cyc = floor(t * 1.15 + h);
+		vec2 ctr = vec2(hash(c + cyc), hash(c + cyc + 5.3)) * 0.5 + 0.25; vec2 v = q - c - ctr; float r = length(v); float w = (r - k * 0.45) * 42.0;
+		o += v / max(r, 0.01) * sin(w) * exp(-w * w * 0.10) * (1.0 - k) * (1.0 - k);
+	}
+	return o;
 }
-float bands(float x) {
-	float a = fwidth(x) * 0.7 + 0.002;
-	return 0.30 * smoothstep(0.03 - a, 0.03 + a, x) + 0.32 * smoothstep(0.16 - a, 0.16 + a, x) + 0.38 * smoothstep(0.42 - a, 0.42 + a, x);
+void fragment() {
+	vec2 uv = wp.xz / tile; vec4 a = texture(tex_a, uv); vec4 n = texture(tex_n, uv);
+	vec3 big = texture(paint, wp.xz * 0.043).rgb; vec3 mid = texture(paint, wp.xz * 0.31).rgb; vec3 br = texture(paint, uv.yx * 1.7).rgb;
+	float level = (big.r - 1.0 + water) * 1.9 + (mid.r - 0.5) * 0.25; float depth = level - n.a;
+	pool = smoothstep(-0.03, 0.05, depth); float damp = smoothstep(-0.45, 0.02, depth);
+	vec3 c = a.rgb * tint * 1.35 * mix(0.8, 1.15, big.g); c *= 1.0 - a.a * 0.75; c *= mix(0.80, 0.40, damp);
+	c = mix(c, c * 0.45 + vec3(0.004, 0.007, 0.012), pool);
+	float far = clamp(-VERTEX.z / 30.0, 0.0, 1.0);
+	vec2 ring = drops(wp.xz, TIME) * (1.0 - smoothstep(6.0, 16.0, -VERTEX.z));
+	vec2 s = (n.rg - 0.5) * 4.0 * (1.0 - pool) + ring * 0.16 * pool;
+	vec3 N = normalize(vec3(-s.x, 1.0, -s.y)); vec3 nv = normalize((VIEW_MATRIX * vec4(N, 0.0)).xyz); NORMAL = nv;
+	vec2 off = vec2(N.x, N.z) * mix(vec2(0.10, 0.22), vec2(0.06, 0.12), pool) * mix(1.0, 0.35, far);
+	vec2 mu = vec2(SCREEN_UV.x, 1.0 - SCREEN_UV.y) + off;
+	vec3 r = texture(mirror, mu).rgb; if (pool < 0.99) { r = r * 0.4 + texture(mirror, mu + vec2(0.003, 0.018)).rgb * 0.35 + texture(mirror, mu - vec2(0.004, 0.024)).rgb * 0.25; }
+	float fr = 0.06 + 0.94 * pow(1.0 - max(dot(nv, VIEW), 0.0), 4.0);
+	rough = mix(mix(n.b, 0.34, damp), 0.12, pool); brush = br.g * 0.6 + br.b * 0.4;
+	ALBEDO = c; ROUGHNESS = rough; SPECULAR = 0.0;
+	EMISSION = r * mix(fr * mix(0.15, 0.55, damp) * (0.4 + 0.6 * n.a), min(fr * 1.25 + 0.16, 1.0), pool);
 }
 void light() {
-	float d = max(dot(NORMAL, LIGHT), 0.0);
-	DIFFUSE_LIGHT += LIGHT_COLOR * bands(d * min(ATTENUATION, 1.4)) / PI * 2.2;
+	float d = max(dot(NORMAL, LIGHT), 0.0); float at = min(ATTENUATION, 1.6);
+	DIFFUSE_LIGHT += LIGHT_COLOR * mix(painted(d * at, brush), d * at, pool) / PI * 2.4;
+	vec3 h = normalize(LIGHT + VIEW); float nh = max(dot(NORMAL, h), 0.0); float al = rough * rough; float q = nh * nh * (al * al - 1.0) + 1.0;
+	float F = 0.03 + 0.97 * pow(1.0 - max(dot(VIEW, h), 0.0), 5.0); SPECULAR_LIGHT += LIGHT_COLOR * F * min(al * al / (PI * q * q) * 0.6, 7.0) * d * at;
 }

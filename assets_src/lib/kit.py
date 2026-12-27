@@ -91,7 +91,7 @@ class Part:
     def wall(s, m, w, z0, z1, holes, depth=.22, reveal=None):
         """Front wall in the XZ plane facing -Y, with real openings and their inner sides. holes: (x0, x1, z0, z1)"""
         us = sorted({-w/2, w/2, *[h[0] for h in holes], *[h[1] for h in holes]})
-        zs = sorted({z0, z1, *[h[2] for h in holes], *[h[3] for h in holes]})
+        zs = sorted({z0, z1, *[h[2] for h in holes], *[h[3] for h in holes]}); us = fine(us); zs = fine(zs)
         bm = bmesh.new(); V = {}
         def v(x, y, z):
             k = (round(x,4), y, round(z,4))
@@ -153,7 +153,13 @@ class Part:
                         vg[n].add([v], w, 'REPLACE')
                 ob.parent = arm; ob.modifiers.new('arm', 'ARMATURE').object = arm
             obs.append(ob)
-        s.bm.free(); return obs
+        s.bm.free(); shade([o for o in obs if not o.name.endswith('_line')]); return obs
+
+def fine(a, step=.7):
+    """Extra cuts so corner shading has somewhere to live."""
+    o = []
+    for p, q in zip(a, a[1:]): n = max(1, round((q-p)/step)); o += [p+(q-p)*i/n for i in range(n)]
+    return o+[a[-1]]
 
 def xf(at, rot):
     from mathutils import Euler
@@ -182,12 +188,40 @@ def armature(name, bones):
 
 def export(name):
     os.makedirs(OUT, exist_ok=True)
+    if ALL: bake_ao(); ALL.clear()
     p = os.path.join(OUT, name + '.glb')
     bpy.ops.export_scene.gltf(filepath=p, export_format='GLB', export_yup=True, export_apply=False,
-        export_animations=True, export_animation_mode='ACTIONS', export_materials='EXPORT', export_force_sampling=True)
+        export_animations=True, export_animation_mode='ACTIONS', export_materials='EXPORT', export_vertex_color='ACTIVE', export_active_vertex_color_when_no_material=True, export_force_sampling=True)
     tris = sum(len(q.vertices)-2 for o in bpy.data.objects if o.type == 'MESH' for q in o.data.polygons)
     print(f'{name}: {tris} triangles including outline shell, {os.path.getsize(p)//1024} KB')
 
+ALL = []
+def shade(obs): ALL.extend(obs)
+def bake_ao(dist=.55, rays=20):
+    """Darkness of corners, measured with rays between all objects, stored per vertex."""
+    from mathutils.bvhtree import BVHTree
+    import random
+    r = random.Random(1); V, F, own = [], [], []
+    for o in ALL:
+        n = len(V); V += [v.co[:] for v in o.data.vertices]; F += [[n+i for i in p.vertices] for p in o.data.polygons]
+    t = BVHTree.FromPolygons(V, F); D = []
+    while len(D) < rays:
+        d = Vector((r.gauss(0,1), r.gauss(0,1), r.gauss(0,1))); 
+        if d.length > .01: D.append(d.normalized())
+    for o in ALL:
+        me = o.data; at = me.color_attributes.new('ao', 'BYTE_COLOR', 'CORNER'); me.color_attributes.active_color = at; memo = {}; cn = me.corner_normals; vals = [1.0]*(4*len(me.loops))
+        for p in me.polygons:
+            c = p.center
+            for li in p.loop_indices:
+                vi = me.loops[li].vertex_index; n = p.normal; key = (vi, round(n.x,1), round(n.y,1), round(n.z,1)); a = memo.get(key)
+                if a is None:
+                    co = me.vertices[vi].co; o0 = co+(c-co)*.04+n*.006; hit = 0.; w = 0.
+                    for d in D:
+                        k = d.dot(n); q = d if k > 0 else -d; k = abs(k); h = t.ray_cast(o0, q, dist); w += k
+                        if h[0] is not None: hit += k*(1-h[3]/dist)**.5
+                    a = memo[key] = (1-min(1, hit/w*1.25))
+                vals[4*li:4*li+3] = [a, a, a]
+        at.data.foreach_set('color', vals)
 GLYPH = {
  'A': [[(0,0),(0,4),(2,6),(4,4),(4,0)],[(0,2.4),(4,2.4)]], 'B': [[(0,0),(0,6),(3,6),(4,5),(4,4),(3,3.2),(0,3.2)],[(3,3.2),(4,2.2),(4,1),(3,0),(0,0)]],
  'C': [[(4,5),(3,6),(1,6),(0,5),(0,1),(1,0),(3,0),(4,1)]], 'D': [[(0,0),(0,6),(2.6,6),(4,4.6),(4,1.4),(2.6,0),(0,0)]],

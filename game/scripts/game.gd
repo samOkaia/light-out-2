@@ -1,0 +1,129 @@
+class_name Game extends Node3D
+## One minute on Tinsel Row: put the lamps out, deal with the shift, walk into the Hotel Adequate.
+var street := Street.new(); var player := Player.new(); var hud := Hud.new(); var fx := Fx.new(); var nav := NavigationRegion3D.new(); var loose := Node3D.new(); var embers: Array[Node3D] = []
+var goal := ""; var sub := ""; var alarmed := false; var over := false; var won := false; var over_t := 0.0; var time := 0.0; var kills := 0; var drunk := 0; var broke := 0; var help_t := 9.0; var pad := false; var menu := false; var menu_i := 0; var show_fps := true; var auto := false; var rain: ShaderMaterial; var pulse := AudioStreamPlayer.new(); var stop_t := 0.0; var said := {}; var second := false; static var sens := 1.0; static var volume := .8; static var intro := true
+const MEN := [[[1.6, -14], [2.2, -20]], [[-1.8, -23.5], [-1.2, -29.5], [-9, -30]], [[2.4, -33], [-2.2, -36]], [[-2, -45], [2.6, -43]], [[.8, -48.5]]]
+func _ready() -> void:
+	_keys(); auto = OS.get_cmdline_user_args().has("--auto"); add_child(street); add_child(fx); add_child(loose); street.add_child(nav); _dress()
+	var nm := NavigationMesh.new(); nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS; nm.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_GROUPS_EXPLICIT; nm.geometry_source_group_name = "solid"; nm.agent_radius = .5; nm.agent_max_climb = .25; nm.agent_height = 1.75; nm.cell_size = .25; nm.cell_height = .125; nm.filter_baking_aabb = AABB(Vector3(-20, -1, -55), Vector3(28, 4, 54)); nav.navigation_mesh = nm; nav.bake_navigation_mesh(false)
+	player.game = self; player.position = Vector3(0, .05, -1.2); add_child(player)
+	for m: Array in MEN: spawn(m)
+	var cl := CanvasLayer.new(); hud.g = self; cl.add_child(hud); add_child(cl); _rain(); _sound("rain", -15); _sound("drone", -17); pulse.stream = Fx.stream("pulse"); pulse.volume_db = -60; pulse.finished.connect(pulse.play); add_child(pulse); pulse.play()
+	for l in street.lamps: l.went_dark.connect(_dark)
+	AudioServer.set_bus_volume_db(0, linear_to_db(volume)); Engine.time_scale = 1.0
+	if not auto: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED; if intro: intro = false; _window()
+	get_tree().create_timer(2.5).timeout.connect(whisper.bind("five little suns. put them out.")); process_mode = Node.PROCESS_MODE_ALWAYS
+	for n in [street, player, fx, loose]: n.process_mode = Node.PROCESS_MODE_PAUSABLE
+func _window() -> void:
+	if OS.has_feature("template"): get_window().mode = Window.MODE_MAXIMIZED
+func spawn(pts: Array) -> Clockman:
+	var e := Clockman.new(); e.game = self; e.player = player; for p: Array in pts: e.route.append(Vector3(p[0], 0, p[1]))
+	e.position = e.route[0] + Vector3.UP * .05; e.yaw = randf_range(-.6, .6); e.wait = randf_range(0, 2); loose.add_child(e); return e
+func _sound(n: String, db: float) -> void: var a := AudioStreamPlayer.new(); a.stream = Fx.stream(n); a.volume_db = db; a.finished.connect(a.play); add_child(a); a.play()
+func _dress() -> void:
+	var fixed := [["Stall", -4.75, -20.8, PI / 2 , Vector3(2.6, 2.2, 1.3)], ["Stall", 4.7, -26.0, -PI / 2, Vector3(2.6, 2.2, 1.3)], ["Skip", -15.2, -28.9, 0.0, Vector3(1.9, 1.3, 1.2)], ["Cabinet", 5.45, -9.8, -PI / 2, Vector3(.8, 1.4, .5)], ["Cabinet", -5.45, -39.0, PI / 2, Vector3(.8, 1.4, .5)], ["Barrier", -1.7, -17.6, .25, Vector3(2, 1.05, .3)], ["Barrier", 1.9, -39.8, -.2, Vector3(2, 1.05, .3)]]
+	for f: Array in fixed:
+		var b := StaticBody3D.new(); b.add_to_group("solid"); b.position = Vector3(f[1], .14 if absf(f[1]) > 3.7 else 0.0, f[2]); b.rotation.y = f[3]; b.add_child(Mats.pick(Prop.GEAR, f[0])); var c := CollisionShape3D.new(); c.shape = BoxShape3D.new(); c.shape.size = f[4]; c.position.y = f[4].y / 2; b.add_child(c); street.add_child(b)
+	for z in [-4.5, -11.0, -29.0, -31.0, -49.5]:
+		for x in [-3.95, 3.95]:
+			if z == -29.0 and x > 0 or z == -31.0 and x > 0: continue
+			var b := StaticBody3D.new(); b.add_to_group("solid"); b.position = Vector3(x, .14, z); b.add_child(Mats.pick(Prop.GEAR, "Bollard")); var c := CollisionShape3D.new(); c.shape = CylinderShape3D.new(); c.shape.radius = .12; c.shape.height = 1.0; c.position.y = .5; b.add_child(c); street.add_child(b)
+	for c: Array in [["Crate", 4.9, .43, -5.2], ["Crate", 5.2, .43, -5.85], ["Crate", 5.0, 1.0, -5.5], ["Bin", -5.2, .55, -3.2], ["Bin", 5.2, .55, -21.8], ["Bin", -9.5, .56, -28.6], ["Crate", -11.2, .43, -31.4], ["Crate", -10.6, .43, -31.5], ["Crate", -10.9, 1.0, -31.4], ["Crate", -3.0, .30, -40.5], ["Crate", -3.6, .30, -40.1], ["Bin", 5.3, .55, -46.5], ["Crate", 5.1, .43, -36.9],
+		["TinA", 4.8, 1.36, -5.4], ["TinB", 5.1, 1.36, -5.6], ["TinC", 4.6, 1.17, -25.2], ["TinA", 4.5, 1.12, -25.7], ["TinB", 4.7, 1.12, -26.1], ["TinA", 4.4, 1.12, -26.5], ["Bottle", 4.6, 1.19, -26.9], ["TinC", -4.6, 1.17, -20.1], ["TinA", -4.5, 1.12, -20.6], ["TinB", -4.6, 1.12, -21.0], ["Bottle", -4.7, 1.19, -21.4], ["Bottle", -4.5, 1.19, -21.6], ["TinA", -1.0, .08, -9.0], ["TinB", 1.9, .06, -11.5], ["TinC", -2.7, .13, -33.6], ["TinA", 1.2, .08, -30.5], ["Bottle", -10.8, 1.44, -31.4], ["TinA", -3.0, .66, -40.5]]:
+		var p := Prop.make(c[0], Vector3(c[1], c[2], c[3]), loose); p.rotation.y = randf() * TAU if c[0] != "Crate" else randf_range(-.3, .3)
+func _rain() -> void:
+	var m := MultiMeshInstance3D.new(); var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = QuadMesh.new(); mm.instance_count = 1100; rain = ShaderMaterial.new(); rain.shader = preload("res://shaders/rain.gdshader")
+	for i in 1100: mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(randf() * 18, randf() * 11, randf() * 18)))
+	m.multimesh = mm; m.material_override = rain; m.custom_aabb = AABB(Vector3(-100, -20, -150), Vector3(200, 80, 250)); m.layers = 4; add_child(m)
+# ---------------------------------------------------------------- rules
+func left() -> int: return get_tree().get_nodes_in_group("enemies").filter(func(e: Clockman) -> bool: return e.alive()).size()
+func lit() -> int: return street.lamps.filter(func(l: Lamp) -> bool: return l.alive).size()
+func light_at(p: Vector3) -> float:
+	var v := 0.0; var sp := get_world_3d().direct_space_state
+	for l in street.lamps:
+		if not l.alive: continue
+		var g := l.ground_point(); var d := Vector2(g.x - p.x, g.z - p.z).length()
+		if d < Lamp.RADIUS and sp.intersect_ray(PhysicsRayQueryParameters3D.create(l.head.global_position + Vector3.DOWN * .3, p, 1)).is_empty(): v = maxf(v, 1.15 * (1 - d / Lamp.RADIUS))
+	v = maxf(v, .45 * (1 - p.distance_to(Vector3(0, 1, -52)) / 5)); return clampf(v, 0, 1)
+func may_press(e: Clockman) -> bool: return _rank(e) < 2
+func may_shoot(e: Clockman) -> bool:
+	var n := 0
+	for o: Clockman in get_tree().get_nodes_in_group("enemies"): n += int(o != e and o.alive() and (o.aiming > 0 or o.burst > 0))
+	return n < 2
+func _rank(e: Clockman) -> int:
+	var r := 0; var d := e.global_position.distance_to(player.global_position)
+	for o: Clockman in get_tree().get_nodes_in_group("enemies"): if o != e and o.state in [Clockman.S.FIGHT, Clockman.S.STRIKE] and o.global_position.distance_to(player.global_position) < d: r += 1
+	return r
+func on_alert(e: Clockman) -> void:
+	if not alarmed: alarmed = true; whisper("they see you.")
+	for o: Clockman in get_tree().get_nodes_in_group("enemies"): if o != e and o.state < Clockman.S.FIGHT and o.global_position.distance_to(e.global_position) < 11 and o.alert_in <= 0: o.alert_in = randf_range(.5, 1.3)
+func on_noise(p: Vector3, r: float) -> void: for o: Clockman in get_tree().get_nodes_in_group("enemies"): if o.state < Clockman.S.FIGHT and o.global_position.distance_to(p) < r: o.suspect(p); o.look = p; o.seen = maxf(o.seen, .5)
+func on_kill(_e: Clockman, how: String) -> void:
+	kills += 1; if how == "throw": whisper("again.", .4)
+func _dark(l: Lamp, how: String) -> void:
+	if how == "drunk": drunk += 1
+	else: broke += 1
+	on_noise(l.global_position, 9.0); var n := lit(); whisper(["the row is ours. go inside.", "you left one on.", "two. they hum so loudly.", "better. quieter.", "yes. like that."][n])
+	if n == 2 and not second: second = true; for m: Array in [[[-14.5, -30.6]], [[-16, -30.2]]]: var e := spawn(m); e.alert_in = 1.2
+func drop_ember(p: Vector3) -> void: var e := Mats.pick(Prop.GEAR, "Ember"); loose.add_child(e); e.position = Vector3(p.x, .45, p.z); embers.append(e)
+func whisper(t: String, chance := 1.0) -> void:
+	if randf() > chance or hud.word_t > 2.2: return
+	hud.word = t; hud.word_t = 3.6; Fx.ui("whisper%d" % (randi() % 2), -9)
+func mark(k: bool) -> void: hud.mark = 1; hud.killm = k
+func hitstop(t: float) -> void: stop_t = t; Engine.time_scale = .08
+func flash_screen(a: float) -> void: hud.white = a
+func lose() -> void: over = true; won = false; over_t = 0
+func win() -> void: over = true; won = true; over_t = 0; Fx.ui("ember", -4)
+func _process(d: float) -> void:
+	var rd := d / maxf(Engine.time_scale, .01)
+	if stop_t > 0: stop_t -= rd; if stop_t <= 0: Engine.time_scale = 1.0
+	if menu: return
+	street.mirror.follow(player.cam); rain.set_shader_parameter("eye", player.cam.global_position); help_t = maxf(0, help_t - d)
+	if over:
+		over_t += d; if over_t > 1.2 and not auto and Input.is_action_just_pressed("accept"): get_tree().reload_current_scene()
+		return
+	time += d; var n := lit()
+	if n > 0: goal = "Put out the lamps on Tinsel Row"; sub = "%d still burning" % n
+	else: goal = "Go into the Hotel Adequate"; sub = "%d m" % maxi(0, int(player.global_position.distance_to(Vector3(0, 0, -52.6))))
+	if n == 0 and player.global_position.z < -51.2 and absf(player.global_position.x) < 2.2: win()
+	for i in range(embers.size() - 1, -1, -1):
+		var e := embers[i]; e.rotation.y += d * 1.6; e.position.y = .45 + sin(time * 2 + i) * .05; var v := player.global_position + Vector3.UP * .9 - e.position
+		if v.length() < 2.3 and (player.hp < 100 or player.gloam < 70): e.position += v.normalized() * d * 9
+		if v.length() < .8: player.hp = minf(100, player.hp + 25); player.gloam = minf(95, player.gloam + 10); Fx.ui("ember", -8); e.queue_free(); embers.remove_at(i)
+	var hot := false; for e: Clockman in get_tree().get_nodes_in_group("enemies"): hot = hot or (e.alive() and e.state >= Clockman.S.FIGHT)
+	pulse.volume_db = lerpf(pulse.volume_db, -13.0 if hot else -60.0, 1 - exp(-(3.0 if hot else .5) * d))
+# ---------------------------------------------------------------- keys, pad, menu
+func menu_rows() -> Array: return ["Continue", "Start again", "Look speed  %d" % roundi(sens * 10), "Sound  %d" % roundi(volume * 10), "Full screen  " + ("on" if get_window().mode == Window.MODE_FULLSCREEN else "off"), "Show frame rate  " + ("on" if show_fps else "off"), "Quit"]
+func toggle_menu(on: bool) -> void: menu = on; get_tree().paused = on; Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED; menu_i = 0
+func full() -> void: get_window().mode = Window.MODE_MAXIMIZED if get_window().mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+func _input(e: InputEvent) -> void:
+	if auto: return
+	if e is InputEventJoypadButton or e is InputEventJoypadMotion and absf(e.axis_value) > .5: pad = true
+	elif e is InputEventKey or e is InputEventMouseButton: pad = false
+	if e.is_action_pressed("full"): full()
+	if e.is_action_pressed("menu"): toggle_menu(not menu); return
+	if not menu: player.sens = sens; return
+	var r := menu_rows().size(); var side := 0
+	if e is InputEventMouseMotion: menu_i = clampi(roundi((e.position.y * (hud.size.y / get_viewport().get_visible_rect().size.y) - hud.size.y * .36 + 10) / 46), 0, r - 1)
+	if e.is_action_pressed("ui_down"): menu_i = (menu_i + 1) % r
+	if e.is_action_pressed("ui_up"): menu_i = (menu_i + r - 1) % r
+	if e.is_action_pressed("ui_left"): side = -1
+	if e.is_action_pressed("ui_right"): side = 1
+	var go: bool = e.is_action_pressed("accept") or (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT)
+	if go and menu_i in [2, 3]: side = 1
+	match menu_i:
+		0: if go: toggle_menu(false)
+		1: if go: toggle_menu(false); get_tree().reload_current_scene()
+		2: if side: sens = wrapf(sens + side * .1, .2, 2.55); player.sens = sens
+		3: if side: volume = clampf(volume + side * .1, 0, 1) if not go or volume < .95 else 0.0; AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, .0001)))
+		4: if go or side: full()
+		5: if go or side: show_fps = not show_fps
+		6: if go: get_tree().quit()
+	get_viewport().set_input_as_handled()
+func _keys() -> void:
+	if InputMap.has_action("shoot"): return
+	var K := {"forward": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D], "jump": [KEY_SPACE], "crouch": [KEY_C, KEY_CTRL], "run": [KEY_SHIFT], "reload": [KEY_R], "clasp": [KEY_Q, KEY_E], "blast": [KEY_F], "aim": [KEY_Z], "full": [KEY_F11], "menu": [KEY_ESCAPE], "accept": [KEY_ENTER, KEY_KP_ENTER], "shoot": [], "fan": [KEY_V], "look_left": [], "look_right": [], "look_up": [], "look_down": []}
+	for a: String in K: InputMap.add_action(a, .18); for k: int in K[a]: var e := InputEventKey.new(); e.physical_keycode = k; InputMap.action_add_event(a, e)
+	for m: Array in [["shoot", MOUSE_BUTTON_LEFT], ["fan", MOUSE_BUTTON_RIGHT], ["clasp", MOUSE_BUTTON_MIDDLE]]: var e := InputEventMouseButton.new(); e.button_index = m[1]; InputMap.action_add_event(m[0], e)
+	for b: Array in [["jump", JOY_BUTTON_A], ["crouch", JOY_BUTTON_B], ["reload", JOY_BUTTON_X], ["blast", JOY_BUTTON_Y], ["clasp", JOY_BUTTON_LEFT_SHOULDER], ["fan", JOY_BUTTON_RIGHT_SHOULDER], ["run", JOY_BUTTON_LEFT_STICK], ["menu", JOY_BUTTON_START], ["accept", JOY_BUTTON_A]]: var e := InputEventJoypadButton.new(); e.button_index = b[1]; InputMap.action_add_event(b[0], e)
+	for x: Array in [["left", 0, -1], ["right", 0, 1], ["forward", 1, -1], ["back", 1, 1], ["look_left", 2, -1], ["look_right", 2, 1], ["look_up", 3, -1], ["look_down", 3, 1], ["aim", 4, 1], ["shoot", 5, 1]]: var e := InputEventJoypadMotion.new(); e.axis = x[1]; e.axis_value = x[2]; InputMap.action_add_event(x[0], e)

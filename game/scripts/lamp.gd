@@ -10,12 +10,12 @@ func _ready() -> void:
 	var ap: AnimationPlayer = model.find_child("AnimationPlayer"); var n := ap.get_animation_list()[0]
 	ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR; ap.play(n, -1, randf_range(.7, 1.0)); ap.seek(randf() * 4)
 	for m: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false): glows.append(m)
-	light.position = Vector3(0, 3.92, 1.15); light.rotation.x = -PI / 2; light.light_color = Color("ffa03c"); light.light_energy = 9.0
+	light.position = Vector3(0, 3.92, 1.15); light.rotation.x = -PI / 2; light.light_color = Color("ffb060"); light.light_energy = 9.0
 	light.spot_range = 9.5; light.spot_angle = 60; light.spot_attenuation = 0.8; light.shadow_enabled = true; light.shadow_bias = .04; add_child(light)
-	fill.position = Vector3(0, 3.6, 1.15); fill.light_color = Color("ff8a30"); fill.light_energy = 1.3; fill.omni_range = 6.5; add_child(fill)
+	fill.position = Vector3(0, 3.6, 1.15); fill.light_color = Color("ff9a48"); fill.light_energy = 1.3; fill.omni_range = 6.5; add_child(fill)
 	var b := StaticBody3D.new(); var c := CollisionShape3D.new(); c.shape = CylinderShape3D.new(); c.shape.radius = .2; c.shape.height = 4.3; c.position.y = 2.15; b.add_child(c); add_child(b); b.add_to_group("solid")
 	head.collision_layer = 16; head.collision_mask = 0; head.position = Vector3(0, 3.95, 1.15); var hc := CollisionShape3D.new(); hc.shape = SphereShape3D.new(); hc.shape.radius = .5; head.add_child(hc); add_child(head); head.set_meta("lamp", self)
-	buzz.stream = preload("res://assets/snd/buzz.wav"); buzz.position = head.position; buzz.volume_db = -26; buzz.max_distance = 14; buzz.finished.connect(buzz.play); add_child(buzz); buzz.play(randf())
+	buzz.stream = preload("res://assets/snd/buzz.wav"); buzz.position = head.position; buzz.volume_db = -34; buzz.unit_size = 2; buzz.max_distance = 6; buzz.finished.connect(buzz.play); add_child(buzz); buzz.play(randf())
 func ground_point() -> Vector3: return to_global(Vector3(0, 0, 1.15))
 func go_dark(how: String) -> void:
 	if not alive: return
