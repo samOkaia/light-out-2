@@ -1,7 +1,6 @@
 class_name Game extends Node3D
 ## One minute on Tinsel Row: put the lamps out, deal with the shift, walk into the Hotel Adequate.
 var street := Street.new(); var player := Player.new(); var hud := Hud.new(); var fx := Fx.new(); var nav := NavigationRegion3D.new(); var loose := Node3D.new(); var embers: Array[Node3D] = []
-add_child(Gore.new())
 var goal := ""; var sub := ""; var alarmed := false; var over := false; var won := false; var over_t := 0.0; var time := 0.0; var kills := 0; var drunk := 0; var broke := 0; var help_t := 9.0; var pad := false; var menu := false; var menu_i := 0; var show_fps := true; var auto := false; var rain: ShaderMaterial; var pulse := AudioStreamPlayer.new(); var stop_t := 0.0; static var sens := 1.0; static var volume := .8; static var intro := true
 var pace := Pace.new()                 # steps down a little when the machine cannot keep up
 var men: Array[Clockman] = []          # on their feet or in the claw
@@ -33,7 +32,7 @@ func _ready() -> void:
 	auto = auto or bench                      # nobody plays during the speed test, and the mouse is left alone
 	process_priority = 30                 # after the camera has moved: mirror, rain and HUD must match it
 	add_child(street)
-	add_child(fx)
+	add_child(fx); add_child(Gore.new())
 	add_child(loose)
 	street.add_child(nav)
 	_dress()

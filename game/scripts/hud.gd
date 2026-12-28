@@ -13,7 +13,7 @@ const MENU_Y := .26                        # first menu line, share of the heigh
 const MENU_STEP := 44.0
 # what, keyboard and mouse, PlayStation controller
 const HELP := [["Shoot", "Left mouse", "R2"], ["Fan: slash, tear", "E", "R1"], ["Clasp: grab, throw", "Q", "L1"], ["Blast the light out", "F", "Triangle"],
-	["Aim", "Z", "L2"], ["Reload", "R", "Square"], ["Run", "Shift", "L3"], ["Crouch  /  jump", "C  /  Space", "Circle  /  Cross"], ["Menu  /  full screen", "Esc  /  F11", "Options"]]
+	["Aim", "Right mouse", "L2"], ["Reload", "R", "Square"], ["Run", "Shift", "L3"], ["Crouch  /  jump", "C  /  Space", "Circle  /  Cross"], ["Menu  /  full screen", "Esc  /  F11", "Options"]]
 var g: Game
 var font: Font
 var white := 0.0
