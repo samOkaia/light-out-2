@@ -10,17 +10,19 @@ const SHOTS := {
 var man: Node3D; var b: Body
 func _ready() -> void:
 	var s := Street.new(); add_child(s); var c := Camera3D.new(); add_child(c); c.current = true
-	var want := OS.get_cmdline_user_args()
+	var want := Array(OS.get_cmdline_user_args()); var file := "clockman"; var pre := "man"
+	for a: String in want.duplicate():
+		if a.begins_with("cast="): pre = a.trim_prefix("cast="); file = "cast/" + pre; want.erase(a)
 	for n: String in SHOTS:
 		if not want.is_empty() and not n in want: continue
 		var q: Array = SHOTS[n]; if man: man.queue_free()
-		man = preload("res://assets/clockman.glb").instantiate(); add_child(man); Mats.apply(man)
+		man = (load("res://assets/%s.glb" % file) as PackedScene).instantiate(); add_child(man); Mats.apply(man)
 		var at := AT if q[2] < 20 else Vector3(-1.2, 0, -26.5); if n == "dark": at = Vector3(.2, 0, -20.2)
 		man.position = at; man.rotation.y = PI + q[1]; b = Body.new(); b.setup(man.find_children("*", "Skeleton3D", true, false)[0])
 		if q[0] != "rest": _pose(q[0]); b.apply()
 		c.fov = q[6]; c.look_at_from_position(at + Vector3(q[5], q[3], q[2]), at + Vector3(q[5], q[4], 0)); s.mirror.follow(c)
 		for i in 3: await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../review/tmp/man_%s.png" % n))
+		get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../review/tmp/%s_%s.png" % [pre, n]))
 	get_tree().quit()
 func _pose(p: String) -> void:
 	b.hip = Vector3(0, -.06, 0); b.hand_r = Vector3(.15, 1.30, -.20); b.gun_dir = Vector3(-.10, -.28, -1).normalized(); b.gun_top = Vector3(0, 1, -.2)

@@ -13,6 +13,7 @@ uniform float grime = 0.6;       // dirt rising from the ground
 uniform float inking = 0.8;
 uniform float metal = 0.0;
 uniform float lift = 0.0;        // work clothes that catch every bit of light
+uniform float masked = 0.0;      // 1 = only lift where the relief picture's alpha says so
 instance uniform float flash : instance_index(0) = 0.0;
 varying vec3 wp; varying vec3 wn;
 varying float rough; varying float brush; varying vec3 spec0; varying float ao;
@@ -34,7 +35,7 @@ void fragment() {
 	rough = clamp(n.b - gloss - wet * mix(0.10, 0.34, up) * mix(0.6, 1.0, big.g), 0.10, 1.0);
 	brush = br.g * 0.65 + br.b * 0.35; spec0 = mix(vec3(0.045), c * 1.6 + 0.10, metal);
 	ALBEDO = c * (1.0 - metal * 0.55); ROUGHNESS = rough; SPECULAR = 0.0; METALLIC = 0.0; AO = mix(0.25, 1.0, ao) * (1.0 - line * 0.5); AO_LIGHT_AFFECT = 0.0;
-	EMISSION = c * lift * 0.5 + flash * vec3(1.0, 0.9, 0.75);
+	EMISSION = c * lift * mix(1.0, n.a, masked) * 0.5 + flash * vec3(1.0, 0.9, 0.75);
 }
 void light() {
 	float d = max(dot(NORMAL, LIGHT), 0.0); float at = min(ATTENUATION, 1.6) * mix(0.55, 1.0, ao);

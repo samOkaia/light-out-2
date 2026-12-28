@@ -13,6 +13,6 @@ func _ready() -> void:
 
 ## A Clockman standing with his carbine ready, posed by the game's own skeleton code.
 func _man(p: Vector3, yaw: float) -> void:
-	var m: Node3D = preload("res://assets/clockman.glb").instantiate(); add_child(m); Mats.apply(m); m.position = p; m.rotation.y = yaw
+	var m: Node3D = Clockman._next_model().instantiate(); add_child(m); Mats.apply(m); m.position = p; m.rotation.y = yaw
 	var b := Body.new(); b.setup(m.find_children("*", "Skeleton3D", true, false)[0]); b.hip = Vector3(0, -.06, 0); b.chest_rot = Vector3(-.12, -.34, 0); b.head_rot = Vector3(-.04, -.05, -.06)
 	b.hand_r = Vector3(.15, 1.30, -.20); b.gun_dir = Vector3(-.10, -.28, -1).normalized(); b.gun_top = Vector3(0, 1, -.2); b.foot = [Vector3(-.17, .10, -.10), Vector3(.17, .10, .16)]; b.apply()

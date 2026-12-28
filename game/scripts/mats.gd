@@ -39,14 +39,20 @@ static func get_mat(n: String) -> Material:
 	n = n.get_slice(".", 0)
 	if cache.has(n): return cache[n]
 	var m := ShaderMaterial.new()
-	if n == "outline":
+	if n.begins_with("outline"):
 		m.shader = LINE
+		if n == "outline_cast": m.set_shader_parameter("back", .035)
 	elif n.begins_with("glow"):
 		m.shader = GLOW
 		var g: Array = G.get(n, ["ffc070", 2.2])
 		m.set_shader_parameter("color", Color(g[0])); m.set_shader_parameter("power", g[1])
 		if n in ["glow_win", "glow_shop", "glow_winblue", "glow_door"]: m.set_shader_parameter("room", 1.0)
 		m.set_shader_parameter("core", .5 if n in ["glow_lamp", "glow_bulb", "glow_warm", "glow_zenith"] else (.22 if n.contains("neon") else .0))
+	elif n.begins_with("crew_"):
+		# a whole person from the character database: his own pictures, our light and ink
+		m.shader = INK; m.set_shader_parameter("paint", PAINT); m.set_shader_parameter("tint", Color(.66, .67, .72)); m.set_shader_parameter("tile", 1.0); m.set_shader_parameter("slope", 1.0)
+		m.set_shader_parameter("wet", .30); m.set_shader_parameter("grime", .10); m.set_shader_parameter("lift", 3.6); m.set_shader_parameter("masked", 1.0); m.set_shader_parameter("metal", .10)
+		var f := "res://assets/cast/%s_%%s.png" % n.trim_prefix("crew_"); m.set_shader_parameter("tex_a", load(f % "a")); m.set_shader_parameter("tex_n", load(f % "n"))
 	else:
 		if not P.has(n): push_error("No paint for material '%s'" % n)
 		var p: Array = P.get(n, ["cloth", "ff00ff", 0., 0., 0.]); var set_name: String = p[0]
@@ -72,7 +78,9 @@ static func apply(root: Node, layer := 1) -> void:
 			var src := mi.mesh.surface_get_material(i)
 			mi.set_surface_override_material(i, get_mat(src.resource_name if src else "iron"))
 		mi.layers = layer
-		if mi.name.contains("_line"): mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if mi.name.contains("_line"):
+			if layer == 1: mi.layers = 8
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## One named object out of a model file, with its outline.
 static func pick(scene: PackedScene, n: String, layer := 1) -> Node3D:

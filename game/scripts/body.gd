@@ -9,6 +9,7 @@ var hand_l := Vector3(-.36, .95, 0); var fing_l := Vector3.DOWN; var two := 1.0
 var foot := [Vector3(-.135, .10, .02), Vector3(.135, .10, .02)]; var foot_pitch := [0.0, 0.0]; var foot_yaw := [0.0, 0.0]
 var knee_out := .12
 var drop := 0.0                        # how far the hips come down so the legs reach
+var grip := {"handL": Basis(), "handR": Basis()}   # undoes the way each hand rests in the model
 var vels := {}                         # speed of every gliding value
 # springs that carry hits and swings
 var kick := Vector3.ZERO; var kick_v := Vector3.ZERO; var push := Vector3.ZERO; var push_v := Vector3.ZERO
@@ -18,6 +19,10 @@ func setup(s: Skeleton3D) -> void:
 	for i in s.get_bone_count():
 		id[s.get_bone_name(i)] = i
 		rest[s.get_bone_name(i)] = s.get_bone_global_rest(i)
+	# some people are modelled with their arms out to the side: their hands rest sideways, not down
+	for n: String in grip:
+		var y: Vector3 = rest[n].basis.y.normalized()
+		grip[n] = frame(y if y.y > -.7 else Vector3.DOWN, Vector3.FORWARD).inverse()
 
 ## Critically damped glide: starts and stops softly, never overshoots, same at any frame rate.
 func glide(n: String, to: Variant, k: float, d: float) -> void:
@@ -89,9 +94,11 @@ func apply() -> void:
 		_bone("arm" + s, frame(q[0] - sh, q[2]) * rb.inverse(), sh)
 		_bone("fore" + s, frame(q[1] - q[0], q[2]) * rf.inverse(), q[0])
 		if i == 1:
-			_bone("handR", frame(gun_dir, gun_top) * frame(Vector3.DOWN, Vector3.FORWARD).inverse(), q[1])
+			_bone("handR", frame(gun_dir, gun_top) * grip.handR, q[1])
 		else:
-			_bone("handL", frame((fing_l).slerp((gun_dir * .55 + gun_top * .8).normalized(), two) if two > .01 else fing_l, gun_dir if two > .5 else Vector3.FORWARD) * frame(Vector3.DOWN, Vector3.FORWARD).inverse(), q[1])
+			# the free hand lies under the fore-end: palm up, fingers across and round it, thumb along the barrel
+			var fd := fing_l.slerp(_across(), two) if two > .01 else fing_l
+			_bone("handL", frame(fd, gun_dir if two > .5 else Vector3.FORWARD) * grip.handL, q[1])
 		var hj := oh + Dh * (_r("thigh" + s) - _r("hips"))
 		var g: Vector3 = foot[i]
 		var m1 := _r("thigh" + s).distance_to(_r("shin" + s))
@@ -101,5 +108,8 @@ func apply() -> void:
 		_bone("shin" + s, frame(k[1] - k[0], k[2]) * frame(_r("foot" + s) - _r("shin" + s), Vector3.FORWARD).inverse(), k[0])
 		_bone("foot" + s, Basis.from_euler(Vector3(foot_pitch[i], foot_yaw[i], 0)), k[1])
 
+func _across() -> Vector3:
+	return (gun_dir.cross(gun_top).normalized() + gun_dir.normalized() * .45).normalized()
+
 func _support() -> Vector3:
-	return hand_r + gun_dir.normalized() * .32 - gun_top.normalized() * .085
+	return hand_r + gun_dir.normalized() * .36 - gun_top.normalized() * .055 - _across() * .085

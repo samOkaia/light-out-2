@@ -2,7 +2,13 @@ class_name Clockman extends CharacterBody3D
 ## Noonday's standard gunman: walks a round, gets suspicious, warns the others, then comes to you.
 ## Thinking and walking run in the physics step; the pose is made once per drawn frame, so he is smooth at any rate.
 enum S { PATROL, SUSPECT, FIGHT, STRIKE, STUN, HELD, DEAD }
-const MODEL := preload("res://assets/clockman.glb")
+const CREW := ["istra", "venn", "neri", "istra", "tovan", "sorel"]
+static var born := 0
+## The next of Noonday's five men. Without the downloaded files (tools/setup.sh gets them) our own Clockman stands in.
+static func _next_model() -> PackedScene:
+	born += 1
+	var f := "res://assets/cast/%s.glb" % CREW[born % CREW.size()]
+	return load(f) if ResourceLoader.exists(f) else load("res://assets/clockman.glb")
 const BALL := Vector3(0, -.07, -.13)       # ball of the foot, seen from the ankle
 const LEG := .855                          # thigh + shin, almost straight
 const NECK := 1.50                         # height at which the claw holds him
@@ -96,7 +102,7 @@ func _ready() -> void:
 	shape.shape.height = 1.85
 	shape.position.y = .93
 	add_child(shape)
-	model = MODEL.instantiate()
+	model = _next_model().instantiate()
 	model.top_level = true
 	model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(model)

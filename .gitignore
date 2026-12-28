@@ -4,3 +4,4 @@ review/tmp/
 __pycache__/
 .DS_Store
 game/assets/tex/
+game/assets/cast/
