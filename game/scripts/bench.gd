@@ -10,7 +10,7 @@ const CROWD := [[-1.9, -20.4], [1.6, -20.0], [-.3, -21.6], [2.6, -22.4], [-2.7, 
 # name in the table, view, what is changed
 const ROWS := [["Start of the street", "start", ""], ["Alley corner", "alley", ""], ["8 men near, lamps on", "heavy", ""],
 	["   reflection off", "heavy", "mirror"], ["   moon shadow off", "heavy", "moon"], ["   lamp shadows off", "heavy", "lamps"], ["   edges 2x instead of 4x", "heavy", "msaa"],
-	["   no ink outlines", "heavy", "lines"], ["   men hidden", "heavy", "men"], ["   drawn at 85%", "heavy", "scale"], ["8 men near, once more", "heavy", ""], ["8 men falling at once", "heavy", "fall"]]
+	["   no ink outlines", "heavy", "lines"], ["   men hidden", "heavy", "men"], ["   drawn 15% smaller", "heavy", "scale"], ["8 men near, once more", "heavy", ""], ["8 men falling at once", "heavy", "fall"]]
 static var on := false                     # the next start of the street is a speed test
 static var back := false                   # just finished: come back with the menu open
 static var done := false                   # --bench runs only once
@@ -46,7 +46,7 @@ func _ready() -> void:
 		e.dummy = true
 		e.wait = 1e9
 		e.yaw = PI + atan2(c[0] - .4, 6.0)
-	get_viewport().scaling_3d_scale = 1.0      # whatever the safety net had done
+	Pace.draw(get_window(), 1.0)      # whatever the safety net had done
 	vsync = DisplayServer.window_get_vsync_mode()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	for v in _pictures(): RenderingServer.viewport_set_measure_render_time(v, true)
@@ -89,7 +89,7 @@ func _change(what: String, yes: bool) -> void:
 		"lines": g.player.cam.set_cull_mask_value(4, not yes)
 		"men":
 			for e in g.men: e.model.visible = not yes
-		"scale": w.scaling_3d_scale = .85 if yes else 1.0
+		"scale": Pace.draw(get_window(), .85 if yes else 1.0)
 		"fall":
 			if yes:
 				for e in g.men.duplicate(): e.die(Vector3(randf_range(-3, 3), 1.5, -4), "test")
