@@ -160,5 +160,5 @@ func _card(W: float, H: float) -> void:
 	draw_rect(Rect2(0, 0, W, H), Color(.01, .02, .07, clampf(g.over_t * .6, 0, .72)))
 	var a := clampf(g.over_t - .5, 0, 1)
 	say(Vector2(0, H * .42), "tinsel row is dark." if g.won else "the lamps are still on.", 50, Color(PALE, a), HORIZONTAL_ALIGNMENT_CENTER, W)
-	say(Vector2(0, H * .42 + 46), "%d:%02d   ·   %d clockmen   ·   %d lamps drunk, %d broken" % [int(g.time) / 60, int(g.time) % 60, g.kills, g.drunk, g.broke], 21, Color(SOFT, a), HORIZONTAL_ALIGNMENT_CENTER, W)
+	say(Vector2(0, H * .42 + 46), "%d:%02d   ·   %d of noonday's crew   ·   %d lamps drunk, %d broken" % [int(g.time) / 60, int(g.time) % 60, g.kills, g.drunk, g.broke], 21, Color(SOFT, a), HORIZONTAL_ALIGNMENT_CENTER, W)
 	say(Vector2(0, H * .42 + 120), "%s to go again" % ("Cross" if g.pad else "Enter"), 21, Color(PALE, clampf(g.over_t - 1.2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER, W)

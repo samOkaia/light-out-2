@@ -33,6 +33,8 @@ const P := {
 	"hivis": ["man_coat", "e07a12", 0., .1, .1, 1.6], "reflect": ["man_coat", "d2cebf", .1, 0., .1, 1.0], "hivis_b": ["cloth", "e07a12", 0., .1, .1, 1.6], "reflect_b": ["cloth", "cac6b8", .1, 0., .1, 1.0], "sun": ["cloth", "cf7a1a", .1, .1, .1, .6], "patch": ["cloth", "202126", 0., .2, 0., .03],
 	"helmet": ["paintwork", "b9b09a", .1, .3, 0., .22], "emblem": ["metal", "c08a2c", .1, .2, 0., .10], "dial": ["man_dial", "dcd2bc", 0., 0., 0., 1.6], "slit": ["glass", "08080a", .3, 0., 0.], "bezel": ["metal", "8a7a5c", .10, .3, .2, .03],
 	"mask": ["man_rub", "26262a", .05, .3, 0., .03], "casing": ["man_rub", "24252a", .10, .3, .1, .03], "leather": ["man_rub", "40322a", .10, .3, .1, .04], "strap_man": ["man_rub", "3a302a", .05, .3, .1, .03], "glove_man": ["man_rub", "50483e", .05, .3, .1, .04], "boot": ["man_rub", "3c3630", .15, .4, .1, .05], "sole": ["man_rub", "141416", .0, .4, .4, .01], "lace": ["cloth", "6a5e4a", 0., .2, .2, .03], "rope": ["cloth", "8a7c62", 0., .2, .1, .04],
+	"foe_amber": ["enamel", "cf8420", .05, .3, .25, .55], "foe_amber_e": ["enamel", "6a5a44", .1, .3, .2, .10], "foe_white": ["enamel", "bcb6a4", .05, .35, .3, .30], "foe_white_e": ["enamel", "6c6a64", .1, .3, .2, .08], "foe_black": ["enamel", "545a64", .12, .4, .4, .16], "canvas_pad": ["canvas", "4a4438", 0., .4, .2, .05],
+	"foe_fire": ["enamel", "ff7a1c", 0., 0., 0., 4.0], "foe_eye": ["glass", "ff9c2c", 0., 0., 0., 2.6], "foe_port": ["glass", "ffc67c", 0., 0., 0., 1.7], "foe_brass": ["metal", "c89a4c", .12, .2, .2, .12], "foe_iron": ["enamel", "3a3f48", .10, .4, .3, .12],
 	"buckle": ["metal", "8e8a80", .10, .3, .1, .02], "steel_toe": ["metal", "74767a", .10, .3, .2, .02], "gunmetal_man": ["metal", "3e424a", .15, .3, 0., .03], "gunwood": ["wood", "54402f", .15, .3, 0., .02],
 }
 ## The houses: damp, soot and water runs. Only street.glb uses these names (green vertex colour = soot).
@@ -53,7 +55,7 @@ static func get_mat(n: String) -> Material:
 		m.set_shader_parameter("color", Color(g[0])); m.set_shader_parameter("power", g[1])
 		if n in ["glow_win", "glow_pane", "glow_dusk", "glow_shop", "glow_winblue", "glow_door"]: m.set_shader_parameter("room", 1.0)
 		if n in ["glow_shop", "glow_dusk"]: m.set_shader_parameter("shelves", 1.0)
-		m.set_shader_parameter("core", .5 if n in ["glow_lamp", "glow_bulb", "glow_warm", "glow_zenith"] else (.22 if n.contains("neon") else .0))
+		m.set_shader_parameter("core", .5 if n in ["glow_lamp", "glow_bulb", "glow_warm", "glow_zenith", "glow_flood", "glow_fuse", "glow_amber"] else (.22 if n.contains("neon") else .0))
 	elif n.begins_with("crew_"):
 		# a whole person from the character database: his own pictures, our light and ink
 		m.shader = INK; m.set_shader_parameter("paint", PAINT); m.set_shader_parameter("tint", Color(.66, .67, .72)); m.set_shader_parameter("tile", 1.0); m.set_shader_parameter("slope", 1.0)
@@ -79,7 +81,8 @@ static func get_mat(n: String) -> Material:
 	cache[n] = m
 	return m
 const G := {"glow_dusk": ["6a7cb0", .20], "glow_pane": ["3a5490", .16], "glow_lamp": ["ffb860", 2.4], "glow_win": ["f09a4e", .95], "glow_winblue": ["5478c8", .6], "glow_shop": ["d88a4c", .75], "glow_door": ["ffb070", .9],
-	"glow_warm": ["ffb060", 1.6], "glow_bulb": ["ffd090", 1.8], "glow_neonred": ["ff3560", 1.7], "glow_neoncyan": ["48e0ff", 1.5], "glow_hush": ["2f55ff", 1.6], "glow_ember": ["ff8a3a", 2.0], "glow_lens": ["ffc060", 2.0], "glow_zenith": ["fff0c8", 1.8]}
+	"glow_warm": ["ffb060", 1.6], "glow_bulb": ["ffd090", 1.8], "glow_neonred": ["ff3560", 1.7], "glow_neoncyan": ["48e0ff", 1.5], "glow_hush": ["2f55ff", 1.6], "glow_ember": ["ff8a3a", 2.0], "glow_lens": ["ffc060", 2.0], "glow_zenith": ["fff0c8", 1.8],
+	"glow_flood": ["ffe4b0", 1.7], "glow_fuse": ["ff9a30", 2.4], "glow_amber": ["ff8a1c", 1.2]}
 
 static func skin(m: ShaderMaterial, set_name: String) -> void:
 	m.set_shader_parameter("tex_a", load("res://assets/tex/%s_a.png" % set_name)); m.set_shader_parameter("tex_n", load("res://assets/tex/%s_n.png" % set_name))

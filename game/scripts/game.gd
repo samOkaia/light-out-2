@@ -7,17 +7,24 @@ var men: Array[Clockman] = []          # on their feet or in the claw
 var fallen: Array[Clockman] = []
 var waiting: Array[Array] = []         # men built in advance: two shifts from the alley, one from the hotel
 var props: Array[Prop] = []
+var beams: Array[Glazier] = []         # hand lamps: whoever stands in one is lit
 var dress: Dress                       # knows what stands where: marks, breakage, paths
 var by := {}                           # kills by means
 var struck := -9.0                     # when the last rifle butt came down
+var bold := 0.0                         # the whistle has gone: more of them dare at once
+var late := 0.0
+var met := {}                          # kinds you have been told about -> seconds shown
 var taken := 0.0                       # damage you took
 var ray := PhysicsRayQueryParameters3D.new()
-# each group: men, each with the points of his round
-const MEN := [[[1.6, -14], [2.2, -20]], [[-2.0, -20.5], [-1.4, -24]], [[-1.8, -28.5], [-1.2, -31]], [[1.0, -29], [2.6, -24]], [[-9, -30], [-13, -29.6]],
-	[[2.4, -33], [-2.2, -36]], [[-4.9, -37], [-1.5, -34]], [[-2, -45], [2.6, -43]], [[4.9, -41], [4.9, -46]], [[.8, -48.5]]]
+# who stands where: kind, then the points of his round. Each new kind first meets you nearly alone, then they mix.
+const MEN := [["clockman", [1.6, -14], [2.2, -20]], ["glazier", [-2.0, -21.5], [-1.4, -25]], ["clockman", [-1.8, -28.5], [-1.2, -31]], ["bulwark", [1.0, -29], [2.4, -24.5]], ["ticker", [-9, -30], [-13, -29.6]],
+	["lineman", [2.4, -34], [-2.2, -37]], ["clockman", [-4.9, -37], [-1.5, -34]], ["fuseman", [-2, -45], [2.6, -43]], ["clockman", [4.9, -41], [4.9, -46]], ["clockman", [.8, -48.5]]]
 const MOON_WET := .6                    # most of the row stands in the moon's shadow: the reflection gets the average
-const ALLEY := [[[-14.5, -30.6]], [[-16, -30.2]], [[-17.5, -30.6]]]          # out of the alley when three lamps are left, and again at one
-const LAST := [[[-.7, -51.8]], [[.7, -51.6]], [[-.3, -52.2]], [[.4, -52.3]]]  # out of the hotel when the row is dark
+# out of the alley when three lamps are left, and at one; out of the hotel when the row is dark
+const SHIFTS := [[["ticker", [-14.5, -30.6]], ["clockman", [-16, -30.2]]],
+	[["stoker", [-14.5, -30.4]], ["ticker", [-17.0, -30.0]], ["clockman", [-18.5, -30.6]]],
+	[["foreman", [0, -51.7]], ["clockman", [-.8, -52.2]], ["bulwark", [.8, -52.2]], ["glazier", [0, -52.6]]]]
+const BOLD := 18.0                       # seconds the Foreman's whistle keeps the others going
 
 func _ready() -> void:
 	_keys()
@@ -54,8 +61,8 @@ func _ready() -> void:
 	player.position = Vector3(0, .05, -1.2)
 	add_child(player)
 	if not lab and not bench:
-		for m: Array in MEN: spawn(m)
-		waiting = [_reserve(ALLEY.slice(0, 2)), _reserve(ALLEY), _reserve(LAST)]
+		for m: Array in MEN: spawn(m.slice(1), false, m[0])
+		for who: Array in SHIFTS: waiting.append(_reserve(who))
 	_two_moons()
 	Lean.still(street)
 	var cl := CanvasLayer.new()
@@ -178,6 +185,7 @@ func light_at(p: Vector3) -> float:
 		ray.from = l.head.global_position + Vector3.DOWN * .3
 		if sp.intersect_ray(ray).is_empty():
 			v = maxf(v, 1.15 * l.strength * (1 - d / Lamp.RADIUS))
+	for b in beams: v = maxf(v, b.beam_at(p))
 	v = maxf(v, .45 * (1 - p.distance_to(Vector3(0, 1, -52)) / 5))
 	return clampf(v, 0, 1)
 
@@ -202,6 +210,7 @@ func tip() -> String:
 	if over or menu or auto: return ""
 	if player.holding is Clockman:
 		if player.did.throw < 2 or player.did.tear < 2: return "%s: throw him      %s: tear him apart  (flick the view up, down, left or right to choose what comes off)" % (["L1", "R1"] if pad else ["Q", "E"])
+	elif _meets() != "": return HINT[_meets()] % (["L1", "R1"][int(_meets() in EDGE)] if pad else ["Q", "E"][int(_meets() in EDGE)])
 	elif player.gloam >= 80 and player.did.blast < 1: return "%s: let the light out" % ("Triangle" if pad else "F")
 	elif player.target != null and time > 4:
 		if player.target is Clockman and player.did.grab < 2: return "%s: grab him" % ("L1" if pad else "Q")
@@ -212,14 +221,35 @@ func tip() -> String:
 		if player.did.thrust < 1: return "hold %s and let go: a long thrust" % ("R1" if pad else "E")
 	return ""
 
-func may_press(e: Clockman) -> bool: return _rank(e) < 2
+## What beats a kind, said the first time you stand before one. Static: once per kind for as long as the game is open.
+const HINT := {"glazier": "Glazier: his lamp shows you to everyone. Shoot the lamp, or %s to grab him", "bulwark": "Bulwark: %s tears the shield out of his hands",
+	"lineman": "Lineman: %s cuts his pole, or get in close", "fuseman": "Fuseman: %s catches a charge. Throw it back", "ticker": "Ticker: %s cuts it out of the air",
+	"stoker": "Stoker: too heavy for the claw. Let him run into a wall, then %s", "foreman": "Foreman: he parries from the front. Throw things at him, and %s when he staggers"}
+const EDGE := ["lineman", "ticker"]
+static var told := {}
+func _meets() -> String:
+	return meet if told.get(meet, 0.0) < 6.0 and HINT.has(meet) else ""
+var meet := ""
+func _meeting(d: float) -> void:
+	var near := 13.0
+	var was := meet
+	meet = ""
+	for e in men:
+		if e.kind == "clockman" or not e.fighting() or e.state == Clockman.S.HELD: continue
+		var v := e.middle() - player.cam.global_position
+		if v.length() < near and v.normalized().dot(player.ahead()) > .8 and told.get(e.kind, 0.0) < 6.0:
+			near = v.length() if e.kind != was else 1.0
+			meet = e.kind
+	if meet != "": told[meet] = told.get(meet, 0.0) + d
+
+func may_press(e: Clockman) -> bool: return _rank(e) < (3 if bold > 0 else 2)
 
 func may_shoot(e: Clockman) -> bool:
 	var n := 0
 	for o in men:
 		if o.state == Clockman.S.STRIKE: return false
 		n += int(o != e and (o.aiming > 0 or o.burst > 0))
-	return n < 2
+	return n < (3 if bold > 0 else 2)
 
 ## One blow at a time, with a breath between: you can always answer.
 func may_strike() -> bool:
@@ -243,6 +273,14 @@ func on_alert(e: Clockman) -> void:
 	for o in men:
 		if o != e and o.state < Clockman.S.FIGHT and o.global_position.distance_to(e.global_position) < 9 and o.alert_in <= 0:
 			o.alert_in = randf_range(.5, 1.3)
+
+## The Foreman blows his whistle: the lead decides which waiting men come. Called at the moment you hear it.
+func whistle(by: Clockman) -> void:
+	bold = BOLD
+	for e in men:
+		if e != by: e.cool = minf(e.cool, .8)
+	_shift(waiting[2], .2, .9)
+	whisper("he calls the others.")
 
 func on_lost() -> void:
 	for o in men:
@@ -274,7 +312,10 @@ func _dark(l: Lamp, how: String) -> void:
 	whisper(["the row is ours. go inside.", "you left one on.", "two. they hum so loudly.", "better. quieter.", "yes. like that."][n])
 	if n == 3: _shift(waiting[0], 1.0, 2.0)
 	if n == 1: _shift(waiting[1], 1.0, 2.5)
-	if n == 0: _shift(waiting[2], .8, 3.5)
+	if n == 0:
+		var boss: Array[Clockman] = [waiting[2].pop_front()]     # he comes alone; the rest wait for his whistle, but not for ever
+		_shift(boss, .8, 0)
+		late = 14.0
 
 ## Fresh men come running to where you are.
 func _shift(who: Array[Clockman], after: float, gap: float) -> void:
@@ -287,7 +328,7 @@ func _shift(who: Array[Clockman], after: float, gap: float) -> void:
 func _reserve(who: Array) -> Array[Clockman]:
 	var out: Array[Clockman] = []
 	for m: Array in who:
-		var e := spawn(m, true)
+		var e := spawn(m.slice(1), true, m[0])
 		e.wait = 99
 		e.sleep()
 		out.append(e)
@@ -342,6 +383,11 @@ func _process(d: float) -> void:
 			get_tree().reload_current_scene()
 		return
 	time += d
+	bold -= d
+	if late > 0:
+		late -= d
+		if late <= 0: _shift(waiting[2], .2, 2.0)
+	if not auto: _meeting(d)
 	var n := lit()
 	var hot := false
 	for e in men: hot = hot or e.state >= Clockman.S.FIGHT or e.alert_in > 0

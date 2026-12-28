@@ -4,15 +4,16 @@ class_name Prop extends RigidBody3D
 const GEAR := preload("res://assets/gear.glb")
 const Slicer := preload("res://scripts/slicer.gd")
 # weight, radius (or half width), height
-const KIND := {"TinA": [.25, .055, .13], "TinB": [.25, .062, .10], "TinC": [.6, .11, .24], "Bottle": [.4, .04, .28], "Crate": [9., .28, .56], "Bin": [7., .25, .80], "Plank": [.8, .25, .024], "Barrier": [24., .30, 1.05]}
+const KIND := {"TinA": [.25, .055, .13], "TinB": [.25, .062, .10], "TinC": [.6, .11, .24], "Bottle": [.4, .04, .28], "Crate": [9., .28, .56], "Bin": [7., .25, .80], "Plank": [.8, .25, .024], "Barrier": [24., .30, 1.05], "Shield": [22., .13, 1.3]}
 # the scanned things: weight, half width for the claw, stuff, thickness of the walls (0 = solid), stands in the way
 const STUFF := {"Barrel": [48., .37, "wood", .022, true], "Bucket": [3., .17, "wood", 0., false], "Ladder": [13., .28, "wood", 0., true], "Planter": [11., .22, "wood", 0., false], "Trunk": [30., .28, "wood", .018, true], "Chest": [13., .22, "wood", .014, false],
 	"Bench": [27., .28, "wood", 0., true], "CaseA": [7., .14, "card", .008, false], "CaseB": [7., .14, "card", .008, false], "CanA": [11., .28, "metal", .006, true], "CanB": [11., .28, "metal", .006, true], "Lid": [2.2, .12, "metal", .005, false],
 	"Bag": [6., .24, "soft", 0., false], "Box": [3.5, .22, "card", .007, false], "Truck": [17., .28, "metal", 0., true], "Tyre": [9., .16, "rubber", 0., false], "Drum": [22., .30, "metal", .008, true], "Clock": [64., .28, "wood", .02, true],
 	"Commode": [72., .36, "wood", .02, true], "Rocker": [12., .32, "wood", 0., true], "Stave": [1.4, .07, "wood", 0., false], "Staves": [5., .20, "wood", 0., false], "Can": [.2, .06, "metal", .003, false], "Lamp": [4., .15, "metal", .006, false], "Rat": [.4, .05, "soft", 0., false]}
-const OWN := {"Crate": ["wood", 0.], "Plank": ["wood", 0.], "Barrier": ["wood", 0.], "Bin": ["metal", .006], "TinA": ["metal", .003], "TinB": ["metal", .003], "TinC": ["metal", .004], "Bottle": ["glass", 0.]}
+const OWN := {"Crate": ["wood", 0.], "Plank": ["wood", 0.], "Barrier": ["wood", 0.], "Bin": ["metal", .006], "TinA": ["metal", .003], "TinB": ["metal", .003], "TinC": ["metal", .004], "Bottle": ["glass", 0.], "Shield": ["metal", .012]}
 # stuff: colour of the cut, of the inside, sound of the cut, sound of a knock, splinters
 const FACE := {"wood": ["wood_edge", "wood_dark", "chop", "knock", "b49a78"], "metal": ["steel_edge", "iron_dark", "shear", "tin", "c4d0e8"], "card": ["sack", "sack", "rip", "thud", "a89878"], "soft": ["sack", "goods", "rip", "thud", "3a3c46"], "rubber": ["rubber", "goods", "rip", "thud", "2c2e36"], "glass": ["bottle", "goods", "glass", "tin", "58b0b0"], "cloth": ["awning_a", "awning_a", "rip", "thud", "8a8678"]}
+const FOES := {"Charge": [1.5, .06, .18, "metal"], "BoilerDoor": [14., .17, .27, "metal"]}     # weight, half width, height, stuff: what comes off Noonday's men (foe_kit.gd)
 const AGAIN := 2                           # how often a piece can be cut once more
 const KEEP := 26                           # pieces that may lie about; older ones go when nobody looks
 const LEAST := .16                         # metres: nothing shorter is cut
@@ -149,18 +150,26 @@ func _whole() -> void:
 		else:
 			c.shape = BoxShape3D.new()
 			c.shape.size = room
+	elif FOES.has(kind):
+		_foes(c)
 	else:
 		var k: Array = KIND[kind]
 		mass = k[0]
 		wide = k[1]
 		stuff = OWN[kind][0]
 		thick = OWN[kind][1]
-		body = Mats.pick(GEAR, kind)
+		body = Mats.pick(GEAR, kind) if kind != "Shield" else FoeParts.part(kind)
 		room = Vector3(wide * 2, k[2], wide * 2)
 		if kind == "Barrier":
 			bars = true
 			room = Vector3(2, 1.05, .3)
 			off = Vector3(0, .525, 0)
+			c.shape = BoxShape3D.new()
+			c.shape.size = room
+		elif kind == "Shield":                     # taken from a Bulwark
+			var a := FoeParts.box(body)
+			room = a.size
+			off = a.get_center()
 			c.shape = BoxShape3D.new()
 			c.shape.size = room
 		elif kind == "Crate":
@@ -179,6 +188,22 @@ func _whole() -> void:
 	add_child(c)
 	if not plans.has(kind): plan(kind, body)
 	parts = plans[kind]
+
+## A charge, a boiler door.
+func _foes(c: CollisionShape3D) -> void:
+	var k: Array = FOES[kind]
+	mass = k[0]
+	wide = k[1]
+	stuff = k[3]
+	body = load("res://scripts/foe_kit.gd").part(kind)
+	room = Vector3(wide * 2, wide * 2, k[2]) if kind == "Charge" else Vector3(wide * 2, k[2], .08)
+	c.shape = CylinderShape3D.new() if kind == "Charge" else BoxShape3D.new()
+	if kind == "Charge":
+		c.shape.radius = wide
+		c.shape.height = k[2]
+		c.rotation.x = PI / 2
+	else: c.shape.size = room
+	_seat()
 
 func _seat() -> void:
 	body.transform = Transform3D(Basis.from_scale(Vector3.ONE * zoom), -off * zoom)
@@ -274,6 +299,7 @@ func let_go() -> void:
 	continuous_cd = true                     # this fast it would pass through a man or a door between two ticks
 
 func shot(at: Vector3, dir: Vector3, power := 1.0) -> void:
+	if has_meta("charge"): return get_meta("charge").shot()
 	_noise(3.0)
 	if mass > 25 and rested:                 # a bullet does not move a barrel
 		if game.dress: game.dress.scar(at, -dir, Vector3.UP, .10, "hole")
@@ -295,6 +321,7 @@ func struck(v: Vector3, weight: float) -> void:
 ## The Fan goes through it: along the plane with this normal, through this point.
 func cut(at: Vector3, normal: Vector3, dir: Vector3) -> void:
 	if broken: return
+	if has_meta("charge"): return get_meta("charge").batted(dir)
 	var f: Array = FACE[stuff]
 	if kind == "Bottle":
 		smash(dir)
@@ -413,6 +440,7 @@ func _physics_process(d: float) -> void:
 		flung = false
 		linear_velocity = linear_velocity.limit_length(pace(mass) + 1)
 		if mass > 12: angular_velocity *= .5
+	if kind == "Shield" and age == 0 and (held or hot > 0): _steer(d)
 	last_v = linear_velocity
 	hot = maxf(0, hot - d)
 	quiet = maxf(0, quiet - d)
@@ -426,6 +454,16 @@ func _physics_process(d: float) -> void:
 				if mass < 30: hot = 0            # a barrel rolls on to the next one
 				if stuff in ["wood", "card"]: smash(last_v.normalized())
 				return
+
+## A Bulwark's shield: held up like a door before you (it stops their bullets), thrown it lies flat and spins like a plate.
+func _steer(d: float) -> void:
+	var front := -global_basis.z
+	var to := Vector3.UP if not held else Basis(Vector3.UP, game.player.yaw) * Vector3(.18, 0, -1).normalized()
+	var w := front.cross(to) * (9.0 if held else 13.0)
+	if front.dot(to) < -.98: w = global_basis.y * 6
+	if held: w += global_basis.y.cross(Vector3.UP) * 9
+	else: w += Vector3.UP * 11
+	angular_velocity = angular_velocity.lerp(w, 1 - exp(-14 * d))
 
 func _bump(b: Node) -> void:
 	var v := last_v.length()

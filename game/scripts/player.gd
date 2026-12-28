@@ -332,8 +332,9 @@ func shoot() -> void:
 		var c: Object = h.collider
 		if c is Clockman:
 			var hd: bool = end.distance_to(c.head_pos()) < .24 or _near_ray(from, dir, c.head_pos()) < .17
+			var hp_was: float = c.hp
 			c.hurt(100 if hd else SHOT, dir, end, "head" if hd else "gun")
-			game.mark(c.hp <= 0)
+			if c.hp < hp_was: game.mark(c.hp <= 0)           # a shield takes it: no mark
 		elif c is Prop:
 			c.shot(end, dir)
 			Fx.burst(end, h.normal, 4, Color("aebbd8"), 3)
@@ -481,7 +482,9 @@ func _hold(d: float) -> void:
 	limbs.carry[0] = Vector2(1, .55 if man else .8)
 	limbs.elbow[0] = .75
 	limbs.body = .34 if man else minf(holding.wide + .05, .4)
-	var at := cam.global_position + Basis(Vector3.UP, yaw) * (Basis(Vector3.RIGHT, pitch * .6) * (Vector3(-.80, .14, -1.52 - holding.girth) if man else Vector3(-.62, -.06, -1.22)))
+	# broad things hang to the left and lower: you always see past them
+	var spread := 0.0 if man else .62 if holding.kind == "Shield" and holding.age == 0 else clampf(holding.wide - .2, 0, .3)
+	var at := cam.global_position + Basis(Vector3.UP, yaw) * (Basis(Vector3.RIGHT, pitch * .6) * (Vector3(-.80, .14, -1.52 - holding.girth) if man else Vector3(-.62 - spread, -.06 - spread * .55, -1.22)))
 	if man:
 		at.y = maxf(at.y, global_position.y + 1.70 * holding.body.tall)
 		at += cam.global_basis * Vector3(sin(holding.struggle) * .010, sin(holding.struggle * .83) * .012, 0)   # he fights it
@@ -845,6 +848,7 @@ func _blow() -> void:
 	for e: Clockman in game.men.duplicate():
 		var at := e.middle()
 		var v := at - cam.global_position
+		if e != holding and e.blade(self): any = true
 		if e == holding or not _in_cut(cut, v) or not (_open(at) or _open(e.head_pos())): continue
 		var out := Vector3(v.x, 0, v.z).normalized()
 		var dir := (out * .8 + side * .7).normalized()
@@ -857,12 +861,13 @@ func _blow() -> void:
 		var spot := at
 		if cut == "low": spot = e.global_position + Vector3.UP * .45
 		elif cut in ["over", "up"]: spot = at + Vector3.UP * .2
-		if e.hp <= M[7]:                                  # the last blow takes something off
+		var stopped := e.blocks(dir, spot, "slash")
+		if e.hp <= M[7] and not stopped:                  # the last blow takes something off
 			e.fell = "slash"
 			Gore.cut(e, _part_of(e, cut), plane, dir)
 		if e.alive(): e.hurt(M[7], dir, spot, "slash")
-		game.mark(e.hp <= 0)
-		if e.alive() and e.bleed < 0: _effect(e, out, side)
+		if not stopped: game.mark(e.hp <= 0)
+		if e.alive() and e.bleed < 0 and not stopped: _effect(e, out, side)
 	for e in game.fallen:
 		var v := e.middle() - cam.global_position
 		if e.st > .2 and _in_cut(cut, v):
@@ -899,6 +904,7 @@ func _blow() -> void:
 		game.hitstop(.045 if cut not in ["over", "slam", "thrust"] else .06)
 
 func _part_of(e: Clockman, m: String) -> String:
+	if e.parts_at(m) != "": return e.parts_at(m)
 	match m:
 		"up": return "head"
 		"low": return "legL" if randf() < .5 else "legR"
@@ -915,6 +921,7 @@ func _arm_on(e: Clockman, x: float, what := "arm") -> String:
 func _bone(e: Clockman, n: String) -> Vector3: return e.sk.global_transform * e.sk.get_bone_global_pose(e.body.id[n]).origin
 
 func _effect(e: Clockman, out: Vector3, side: Vector3) -> void:
+	if not e.gives_way(cut): return
 	match cut:
 		"left", "right": e.velocity += side * 2.2
 		"up":                                             # off his feet

@@ -41,6 +41,7 @@ var flies := 1.0                           # share of the full throwing speed
 var stays := 1.0                           # share of the time the claw can hold him
 var weight := 1.0                          # of his fallen body
 var step_db := 0.0
+var quick := 1.0                            # seconds his steps take, against a Clockman's
 # what the mind asks for in this tick
 var mv := Vector3.ZERO
 var face := 0.0
@@ -183,8 +184,16 @@ func _act(_d: float, _to: Vector3, _dist: float, _toward: Vector3) -> void: to_s
 func _upper(_d: float, _c: Dictionary) -> bool: return false
 ## A hit is coming: gives back what is left of it. 0 or less: nothing happens to him at all (play the clang here).
 func _guard(dmg: float, _dir: Vector3, _at: Vector3, _how: String) -> float: return dmg
+## Would this blow be stopped before it reaches him (a shield)? Asked before a killing cut and before the push of a blow.
+func blocks(_dir: Vector3, _at: Vector3, _how: String) -> bool: return false
+## The Fan goes by, near or not: what he holds out may be cut. True when it was.
+func blade(_p: Player) -> bool: return false
 ## The claw has arrived. False: it does not hold him.
 func clasped(_p: Player) -> bool: return true
+## What a deadly cut of the Fan takes off him. Empty: as the move itself says.
+func parts_at(_move: String) -> String: return ""
+## A blow of the Fan has met him: does it also throw him about or off his feet?
+func gives_way(_move: String) -> bool: return true
 ## He has just died (his body is already falling).
 func _died(_v: Vector3, _how: String) -> void: pass
 func to_state(s: S) -> void:
@@ -675,7 +684,7 @@ func _feet(d: float, y: float, vb: Basis) -> void:
 	moving = spd > (.25 if moving else .45)
 	var run := clampf((spd - 1.6) / 1.8, 0, 1)
 	var stance := lerpf(.60, .35, run)
-	var T := lerpf(.94, .57, clampf((spd - .6) / 3.0, 0, 1))
+	var T := lerpf(.94, .57, clampf((spd - .6) / 3.0, 0, 1)) * quick
 	var before := phase
 	if moving: phase = fposmod(phase + d / T, 1.0)
 	for i in 2:

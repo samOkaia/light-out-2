@@ -42,7 +42,7 @@ func _ready() -> void:
 	font = g.hud.font
 	moon = g.street.find_children("*", "DirectionalLight3D", true, false)[0]
 	for c: Array in CROWD:
-		var e := g.spawn([c])
+		var e := g.spawn([c], false, Foes.ALL[CROWD.find(c)])      # one of each: the heaviest crowd the street can hold
 		e.dummy = true
 		e.wait = 1e9
 		e.yaw = PI + atan2(c[0] - .4, 6.0)
