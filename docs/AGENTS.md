@@ -22,6 +22,8 @@ Read docs/BRIEF.md first (the owner's rules), then this.
 
 **Round 3 (28 December):** read docs/LIMBS.md: the owner's new wishes, the limb design and the code contract between helpers.
 
+**Round 4 (28 December, later):** docs/FOES.md: eight enemies, who does what, and the code contract.
+
 **Rules**
 - Everyone works in the same folder, /home/user/light-out-2, at the same time. Touch only the files you own. In shared files (`mats.gd`) make small exact edits to your own lines and re-read just before editing. Do not use git at all: the lead commits.
 - Run every Godot import through `tools/import.sh` (it takes turns). If a script error comes from a file you do not own, wait a minute and try again, or use your own review scene that avoids it.

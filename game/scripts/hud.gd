@@ -19,6 +19,7 @@ var g: Game
 var font: Font
 var white := 0.0
 var mark := 0.0
+var claw := 0.0
 var killm := false
 var word := ""
 var word_t := 0.0
@@ -105,6 +106,13 @@ func _draw() -> void:
 	var gap := lerpf(7, 3, p.aim) + clampf(p.rec.x, 0, .4) * 45
 	for v in CROSS: draw_line(c + v * (gap - 1), c + v * (gap + 9), INK, 4)
 	for v in CROSS: draw_line(c + v * gap, c + v * (gap + 8), PALE, 2)
+	# the claw: two hooks beside the sight that close when there is something it can take
+	claw = lerpf(claw, 1.0 if p.target != null and p.reach == null else 0.0, .35)
+	if claw > .03:
+		for x: float in [0.0, PI]:
+			var r := lerpf(34, 24, claw)
+			draw_arc(c, r, x - .62, x + .62, 12, Color(INK, claw * .9), 6, true)
+			draw_arc(c, r, x - .56, x + .56, 12, Color(BLUE.lerp(PALE, .35), claw), 3, true)
 	if mark > 0:
 		for v in CORNERS:
 			draw_line(c + v * 9, c + v * (15 + 5 * mark), INK, 5)

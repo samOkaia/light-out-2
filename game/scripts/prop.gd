@@ -271,6 +271,7 @@ func let_go() -> void:
 	held = false
 	gravity_scale = 1
 	flung = true
+	continuous_cd = true                     # this fast it would pass through a man or a door between two ticks
 
 func shot(at: Vector3, dir: Vector3, power := 1.0) -> void:
 	_noise(3.0)
@@ -405,7 +406,7 @@ func _split(at: Vector3, normal: Vector3, dir: Vector3) -> void:
 
 # ---------------------------------------------------------------- flight
 ## How fast the limb can throw it: a tin like a stone, a clock like a man.
-static func pace(m: float) -> float: return 17.0 if m < 4 else 17.0 * pow(4.0 / m, .22)
+static func pace(m: float) -> float: return 30.0 if m < 4 else 30.0 * pow(4.0 / m, .17)
 
 func _physics_process(d: float) -> void:
 	if flung:
@@ -419,7 +420,8 @@ func _physics_process(d: float) -> void:
 		for l in game.street.lamps:
 			if l.alive and l.head.global_position.distance_to(global_position) < .6 + wide * .5: l.smash(last_v.normalized())
 		for e in game.men:
-			if e.middle().distance_to(global_position) < .65 + wide * .5:
+			var c := e.middle()
+			if Geometry3D.get_closest_point_to_segment(c, global_position - last_v * d, global_position).distance_to(c) < .65 + wide * .5:
 				e.hurt(clampf((18.0 + mass * 4.6) * last_v.length() / 13.0, 20, 170), last_v.normalized(), global_position, "prop")
 				if mass < 30: hot = 0            # a barrel rolls on to the next one
 				if stuff in ["wood", "card"]: smash(last_v.normalized())

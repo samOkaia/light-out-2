@@ -110,8 +110,8 @@ func _exit_tree() -> void:
 func _window() -> void:
 	if OS.has_feature("template"): get_window().mode = Window.MODE_MAXIMIZED
 
-func spawn(pts: Array, asleep := false) -> Clockman:
-	var e := Clockman.new()
+func spawn(pts: Array, asleep := false, kind := "clockman") -> Clockman:
+	var e := Foes.make(kind)
 	e.asleep = asleep
 	e.game = self
 	e.player = player
@@ -232,7 +232,7 @@ func _rank(e: Clockman) -> int:
 	var r := 0
 	var d := e.global_position.distance_to(player.global_position)
 	for o in men:
-		if o != e and (o.state == Clockman.S.FIGHT or o.state == Clockman.S.STRIKE) and o.global_position.distance_to(player.global_position) < d:
+		if o != e and o.state in [Clockman.S.FIGHT, Clockman.S.STRIKE, Clockman.S.ACT] and o.global_position.distance_to(player.global_position) < d:
 			r += 1
 	return r
 

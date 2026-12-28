@@ -1,7 +1,7 @@
 class_name Clockman extends CharacterBody3D
 ## Noonday's standard gunman: walks a round, gets suspicious, warns the others, then comes to you.
 ## Thinking and walking run in the physics step; the pose is made once per drawn frame, so he is smooth at any rate.
-enum S { PATROL, SUSPECT, FIGHT, STRIKE, STUN, HELD, DEAD }
+enum S { PATROL, SUSPECT, FIGHT, STRIKE, ACT, STUN, HELD, DEAD }      # ACT: whatever only this kind does, see _act()
 const CREW := ["istra", "venn", "neri", "istra", "tovan", "sorel"]
 static var born := 0
 ## The next of Noonday's five men. Without the downloaded files (tools/setup.sh gets them) our own Clockman stands in.
@@ -21,6 +21,30 @@ const PRESS := 3.2
 const RUN := 3.9
 const AIM_TIME := .60
 const SEES_IN_DARK := 5.5                  # how near he must be to see you standing in the dark
+
+# ---- what differs from kind to kind; set in _kind()
+var kind := "clockman"
+var files: Array[String] = []              # models of this kind; empty: Noonday's five gunmen
+var full := 100.0                          # health at the start
+var walk := WALK
+var press := PRESS                         # speed near you, and far from you
+var run := RUN
+var near_you := 1.5                        # how close he wants to come when it is his turn, and when not
+var near_wait := 3.6
+var strike_at := 2.0                       # starts a blow when you are this near
+var strike_damage := STRIKE_DAMAGE
+var shoots := true
+var sees_dark := SEES_IN_DARK
+var firm := 0.0                            # 0: every hit staggers him, 1: none does
+var girth := 0.0                           # metres he is thicker than a Clockman
+var flies := 1.0                           # share of the full throwing speed
+var stays := 1.0                           # share of the time the claw can hold him
+var weight := 1.0                          # of his fallen body
+var step_db := 0.0
+# what the mind asks for in this tick
+var mv := Vector3.ZERO
+var face := 0.0
+var top := 0.0
 
 var dummy := false                         # only stands there (speed test)
 var asleep := false                        # built at the start, waiting for his entrance
@@ -86,6 +110,7 @@ var sim: PhysicalBoneSimulator3D
 var smooth := Settle.new()
 var bones := {}
 var thrown := 0.0
+var bowled: Array[Clockman] = []          # whom he has already knocked over on his way
 var ember := false
 var lying := false                         # at rest: no work at all
 var beat := randi() % 4
@@ -108,17 +133,16 @@ var shown := Vector2(-9, -9)
 var muzzle := Vector3.ZERO
 
 func _ready() -> void:
+	_kind()
+	hp = full
 	if not asleep: game.men.append(self)
 	collision_layer = 4
 	collision_mask = 1 | 4 | 8
 	floor_max_angle = deg_to_rad(62)          # lets the round foot of the capsule roll over the kerb
 	floor_snap_length = .25
 	shape.shape = CapsuleShape3D.new()
-	shape.shape.radius = .30
-	shape.shape.height = 1.85
-	shape.position.y = .93
 	add_child(shape)
-	var scene := _next_model()
+	var scene := _model()
 	model = scene.instantiate()
 	model.top_level = true
 	model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -126,17 +150,46 @@ func _ready() -> void:
 	Mats.apply(model)
 	sk = model.find_children("*", "Skeleton3D", true, false)[0]
 	body.setup(sk)
+	shape.shape.radius = .30 + girth
+	shape.shape.height = 1.85 * body.tall
+	shape.position.y = .93 * body.tall
 	for m: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		meshes.append(m)
 	Lean.dress(model, scene.resource_path, meshes)
 	kit = Lean.kept.get(scene.resource_path, {})
-	_box(ROOM)
+	_box(ROOM.grow(girth + (body.tall - 1) * 2))
+	_dressed()
 	process_priority = 20                     # after the player and the limbs, so a held man never trails the claw
 	yaw_was = yaw
 	base = global_position
 	reset_physics_interpolation()
 	stand()
 	settle()
+
+# ---------------------------------------------------------------- for the other kinds to fill in (see docs/FOES.md)
+## Sets the numbers above, before anything is built.
+func _kind() -> void: pass
+func _model() -> PackedScene:
+	for f in files:
+		if ResourceLoader.exists(f): return load(f)
+	return _next_model()
+## The model stands: hang lamps, shields and sounds on him here.
+func _dressed() -> void: pass
+## Every tick while awake and alive, before anything else.
+func _always(_d: float) -> void: pass
+## One tick of state ACT. Set mv, face, top; leave with to_state().
+func _act(_d: float, _to: Vector3, _dist: float, _toward: Vector3) -> void: to_state(S.FIGHT)
+## Arms, chest and head while on his feet. True: done, the gunman's own pose is skipped. c: see _pose.
+func _upper(_d: float, _c: Dictionary) -> bool: return false
+## A hit is coming: gives back what is left of it. 0 or less: nothing happens to him at all (play the clang here).
+func _guard(dmg: float, _dir: Vector3, _at: Vector3, _how: String) -> float: return dmg
+## The claw has arrived. False: it does not hold him.
+func clasped(_p: Player) -> bool: return true
+## He has just died (his body is already falling).
+func _died(_v: Vector3, _how: String) -> void: pass
+func to_state(s: S) -> void:
+	state = s
+	st = 0
 
 ## The space he may fill. Tight, because every light and picture whose space it touches draws him, and its near side decides how fine.
 func _box(a: AABB) -> void:
@@ -198,9 +251,11 @@ func _physics_process(d: float) -> void:
 		alert_in -= d
 		if alert_in <= 0: alert(false)
 	if not dummy: _senses(d)
-	var mv := Vector3.ZERO
-	var face := yaw
-	var top := WALK
+	_always(d)
+	if state >= S.HELD: return
+	mv = Vector3.ZERO
+	face = yaw
+	top = walk
 	var to := player.global_position - global_position
 	to.y = 0
 	var dist := to.length()
@@ -230,68 +285,9 @@ func _physics_process(d: float) -> void:
 				st = 0
 				wait = .6
 				seen = 0
-		S.FIGHT:
-			top = PRESS if dist < 9 else RUN
-			if knows:
-				last = player.global_position
-				lost = 0
-			else: lost += d
-			face = atan2(-to.x, -to.z) if knows else atan2(global_position.x - last.x, global_position.z - last.z)
-			var tok := game.may_press(self)
-			if aiming > 0:
-				aiming -= d
-				lens = 1.0 - aiming / AIM_TIME
-				if dist > 3 and tok: mv = toward * .35
-				if aiming <= 0:
-					burst = 3
-					cool = 0
-			elif burst > 0:
-				lens = 1.0
-				if cool <= 0:
-					_fire()
-					burst -= 1
-					cool = .13 if burst > 0 else randf_range(1.6, 2.8)
-			else:
-				lens = maxf(0, lens - d * 4)
-				var near := 1.5 if tok else 3.6
-				var side := Vector3(toward.z, 0, -toward.x) * strafe
-				if not knows:
-					if _flat(last - global_position) > 1.0:
-						mv = _go(last)
-						if not clear: face = atan2(-mv.x, -mv.z)
-				elif dist > near:
-					mv = _go(player.global_position)
-					if dist < 8: mv = (mv + side * .45).normalized()
-				elif dist < near - .7 and not tok: mv = -toward * .5 + side * .5
-				elif not tok: mv = side * .35
-				if randf() < d * .5: strafe = -strafe
-				if clear and dist < 2.0 and tok and player.hp > 0 and game.may_strike():
-					state = S.STRIKE
-					st = 0
-					struck = false
-					Fx.play("notice", global_position, -10)
-				elif knows and cool <= 0 and dist > 2.6 and dist < 22 and game.may_shoot(self):
-					aiming = AIM_TIME
-					Fx.play("charge", middle(), -8)
-				elif cool <= 0: cool = .4
-			if lost > 5: lose_him()
-		S.STRIKE:
-			if st < .44:
-				face = atan2(-to.x, -to.z)
-				if dist > 1.25: mv = toward * .5
-			elif st < .58:
-				mv = forward()
-				top = 3.6
-			if st > .52 and not struck:
-				struck = true
-				game.struck = game.time
-				if dist < 2.1 and toward.dot(forward()) > .5 and player.hp > 0:
-					player.hurt(STRIKE_DAMAGE, global_position)
-					Fx.play("hit", player.global_position, -2)
-			if st > 1.15:
-				state = S.FIGHT
-				st = 0
-				cool = maxf(cool, .7)
+		S.FIGHT: _fight(d, to, dist, toward)
+		S.STRIKE: _strike(d, to, dist, toward)
+		S.ACT: _act(d, to, dist, toward)
 		S.STUN:
 			lens = 0
 			if st > stunned:
@@ -314,6 +310,72 @@ func _physics_process(d: float) -> void:
 	var hv := Vector3(velocity.x, 0, velocity.z).move_toward(go, (13 if state != S.STUN else 9) * d)
 	velocity = Vector3(hv.x, velocity.y - 18 * d if not is_on_floor() else -.5, hv.z)
 	move_and_slide()
+
+## Awake and after you.
+func _fight(d: float, to: Vector3, dist: float, toward: Vector3) -> void:
+	top = press if dist < 9 else run
+	if knows:
+		last = player.global_position
+		lost = 0
+	else: lost += d
+	face = atan2(-to.x, -to.z) if knows else atan2(global_position.x - last.x, global_position.z - last.z)
+	var tok := game.may_press(self)
+	if aiming > 0:
+		aiming -= d
+		lens = 1.0 - aiming / AIM_TIME
+		if dist > 3 and tok: mv = toward * .35
+		if aiming <= 0:
+			burst = 3
+			cool = 0
+	elif burst > 0:
+		lens = 1.0
+		if cool <= 0:
+			_fire()
+			burst -= 1
+			cool = .13 if burst > 0 else randf_range(1.6, 2.8)
+	else:
+		lens = maxf(0, lens - d * 4)
+		var near := near_you if tok else near_wait
+		var side := Vector3(toward.z, 0, -toward.x) * strafe
+		if not knows:
+			if _flat(last - global_position) > 1.0:
+				mv = _go(last)
+				if not clear: face = atan2(-mv.x, -mv.z)
+		elif dist > near:
+			mv = _go(player.global_position)
+			if dist < 8: mv = (mv + side * .45).normalized()
+		elif dist < near - .7 and not tok: mv = -toward * .5 + side * .5
+		elif not tok: mv = side * .35
+		if randf() < d * .5: strafe = -strafe
+		if clear and dist < strike_at and tok and player.hp > 0 and game.may_strike():
+			state = S.STRIKE
+			st = 0
+			struck = false
+			Fx.play("notice", global_position, -10)
+		elif shoots and knows and cool <= 0 and dist > 2.6 and dist < 22 and game.may_shoot(self):
+			aiming = AIM_TIME
+			Fx.play("charge", middle(), -8)
+		elif cool <= 0: cool = .4
+	if lost > 5: lose_him()
+
+## The blow at close quarters.
+func _strike(_d: float, to: Vector3, dist: float, toward: Vector3) -> void:
+	if st < .44:
+		face = atan2(-to.x, -to.z)
+		if dist > 1.25: mv = toward * .5
+	elif st < .58:
+		mv = forward()
+		top = 3.6
+	if st > .52 and not struck:
+		struck = true
+		game.struck = game.time
+		if dist < strike_at + .1 and toward.dot(forward()) > .5 and player.hp > 0:
+			player.hurt(strike_damage, global_position)
+			Fx.play("hit", player.global_position, -2)
+	if st > 1.15:
+		state = S.FIGHT
+		st = 0
+		cool = maxf(cool, .7)
 
 ## A limb is off: he staggers a few seconds more. True when it is over.
 func _bleeds(d: float) -> bool:
@@ -347,7 +409,7 @@ func _senses(d: float) -> void:
 		var dist := to.length()
 		var front := to.dot(forward()) / dist
 		var hidden := player.light < .18 and player.flare <= 0
-		var near := SEES_IN_DARK * (.7 if player.crouch else 1.0)
+		var near := sees_dark * (.7 if player.crouch else 1.0)
 		knows = clear and player.hp > 0 and (dist < near or not hidden) and (front > .2 or state >= S.FIGHT)
 		rate = -.18
 		if clear and dist < 26 and front > .45:
@@ -422,15 +484,19 @@ func _fire() -> void:
 # ---------------------------------------------------------------- being hit
 func hurt(dmg: float, dir: Vector3, at: Vector3, how: String) -> void:
 	if state == S.DEAD: return
+	dmg = _guard(dmg, dir, at, how)
+	if dmg <= 0: return
 	hp -= dmg
 	flash = .13
-	aiming = 0
-	burst = 0
-	lens = 0
+	var stands := firm > 0 and hp > 0 and state != S.HELD and dmg < full * firm       # too heavy to be thrown out of step
+	if not stands:
+		aiming = 0
+		burst = 0
+		lens = 0
 	var l := model.global_basis.inverse() * dir
 	var hard := how != "gun"
 	body.impulse(Vector3(-l.z * 7, l.x * 5, -l.x * 5) * (1.5 if hard else 1.0), Vector3(l.x, -.15, l.z) * (2.2 if hard else 1.2))
-	velocity += Vector3(dir.x, 0, dir.z) * (5.0 if how == "slash" else 1.8 if how == "gun" else 3.6)
+	velocity += Vector3(dir.x, 0, dir.z) * (5.0 if how == "slash" else 1.8 if how == "gun" else 3.6) * (1 - firm * .8)
 	if how in ["gun", "head", "shield", "held"]: Fx.burst(at, -dir, 3, Color("ffb648") if how != "head" else Color("fff0d0"), 4)
 	Gore.wound(self, at, dir, how)
 	if hp <= 0:
@@ -440,6 +506,7 @@ func hurt(dmg: float, dir: Vector3, at: Vector3, how: String) -> void:
 		if off != "": Gore.cut(self, off, dir.cross(Vector3.UP), dir)
 		die(v, how)                            # does nothing if the cut has already ended him
 	elif bleed >= 0: pass
+	elif stands: game.on_alert(self)
 	elif state != S.HELD:
 		state = S.STUN
 		st = 0
@@ -463,7 +530,7 @@ func _loses(dir: Vector3, at: Vector3, how: String) -> String:
 	return "arm" + side if x < .38 else "head" if x < .60 else "waist" if x < .85 else ""
 
 func stun(t: float) -> void:
-	if state >= S.HELD or bleed >= 0: return
+	if state >= S.HELD or bleed >= 0 or firm >= .9: return
 	state = S.STUN
 	st = 0
 	stunned = t
@@ -484,7 +551,7 @@ func grab(p: Vector3) -> void:
 	vel2 = velocity
 	bob1 = p + Vector3.DOWN * .60
 	bob2 = bob1 + Vector3.DOWN * .60
-	slip = model.global_position - (p - model.global_basis * Vector3(0, NECK, 0))
+	slip = model.global_position - (p - model.global_basis * Vector3(0, NECK * body.tall, 0))
 	game.on_alert(self)
 
 func release(v: Vector3) -> void:
@@ -547,8 +614,8 @@ func _hang(d: float) -> void:
 	yaw_was = yaw
 	var up := (grip - bob1).normalized()
 	var B := Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, yaw)
-	model.global_transform = Transform3D(B, grip - B * Vector3(0, NECK, 0) + slip)
-	global_position = grip + Vector3.DOWN * NECK
+	model.global_transform = Transform3D(B, grip - B * Vector3(0, NECK * body.tall, 0) + slip)
+	global_position = grip + Vector3.DOWN * NECK * body.tall
 	var s := sin(struggle)
 	var c := cos(struggle * .83)
 	var leg_dir := B.inverse() * (bob2 - bob1).normalized()
@@ -594,7 +661,7 @@ func _string(a: Vector3, p: Vector3, length: float, axis: Vector3, least: float)
 
 # ---------------------------------------------------------------- pose while on his feet
 func _ideal(i: int, y: float) -> Vector3:
-	var x := -.145 if i == 0 else .145
+	var x := (-.145 if i == 0 else .145) * body.tall + (girth * .5 if i == 1 else -girth * .5)
 	var z := 0.0
 	if state >= S.FIGHT:
 		x *= 1.25
@@ -642,7 +709,7 @@ func _feet(d: float, y: float, vb: Basis) -> void:
 			fyaw[i] = lerp_angle(fyaw0[i], y, e)
 			if q >= 1:
 				swing[i] = -1.0
-				if moving: Fx.play("step%d" % (randi() % 4), plant[i], -17 + run * 5)
+				if moving: Fx.play("step%d" % (randi() % 4), plant[i], -17 + run * 5 + step_db)
 		else:
 			# the heel comes up as the hips pass over the foot
 			var back := (vb.inverse() * (plant[i] - ideal)).z
@@ -660,7 +727,7 @@ func _reach() -> float:
 	for i in 2:
 		var o := hr * Vector3(-.12 if i == 0 else .12, -.02, 0)
 		var x := Vector2(body.foot[i].x - o.x - body.hip.x - body.push.x, body.foot[i].z - o.z - body.hip.z - body.push.z)
-		var y: float = body.foot[i].y + sqrt(maxf(.09, LEG * LEG - x.length_squared())) - .98 - o.y - body.push.y
+		var y: float = body.foot[i].y + sqrt(maxf(.09, LEG * LEG * body.tall * body.tall - x.length_squared())) - .98 * body.tall - o.y - body.push.y
 		if swing[i] >= 0: y += (1 - smoothstep(.35, 1.0, swing[i])) * .30
 		need = minf(need, y)
 	return maxf(need, -.34)
@@ -687,7 +754,7 @@ func _pose(d: float) -> void:
 	var lean_x := clampf(lv.z * .030 + acc.z * .014, -.30, .30)     # forward is minus: leans into the run
 	var lean_z := clampf(-lv.x * .022 - acc.x * .010, -.2, .2)
 	body.springs(d)
-	body.knee_out = .14
+	body.knee_out = .14 + girth * .5
 	body.glide("two", 1.0 if gone & 12 == 0 else 0.0, 10, d)
 	if gone & 12:                             # one arm: the other holds the gun low, or the stump
 		body.glide("hand_l", Vector3(-.05, 1.22 + sin(st * 9) * .02, -.24) if gone & 8 else Vector3(-.3, .95, 0), 9, d)
@@ -698,7 +765,8 @@ func _pose(d: float) -> void:
 	if state in [S.FIGHT, S.STUN]:
 		var t := inv * (player.eye() - Vector3(0, .25, 0) - (base + Vector3.UP * 1.40))
 		pit = clampf(atan2(t.y, Vector2(t.x, t.z).length()), -.7, .7)
-	if state == S.STRIKE:
+	if _upper(d, {"w": w, "amp": amp, "run": run, "lean_x": lean_x, "lean_z": lean_z, "pit": pit, "br": br, "hy": hy, "arm": swing_arm}): pass
+	elif state == S.STRIKE:
 		var a := smoothstep(0, .40, st)
 		var b := smoothstep(.44, .54, st)
 		var c := smoothstep(.68, 1.1, st)
@@ -749,12 +817,15 @@ func _left() -> Array[String]:
 	return out
 
 ## A falling body from some of the bones. Built only when needed: the living cost nothing extra. The first bone leads.
-static func rag(on: Skeleton3D, names: Array[String]) -> Array:
+static func rag(on: Skeleton3D, names: Array[String], tall := 1.0, thick := 0.0, heavy := 1.0) -> Array:
 	var s := PhysicalBoneSimulator3D.new()
 	var all := {}
 	on.add_child(s)
 	for n in names:
-		var f: Array = FLESH[n]
+		var f: Array = FLESH[n].duplicate()
+		f[0] += thick * (.8 if n in ["hips", "chest"] else .25)
+		f[1] *= tall
+		f[2] *= heavy
 		var p := PhysicalBone3D.new()
 		p.name = "P" + n
 		p.bone_name = n
@@ -794,7 +865,7 @@ func _ragdoll() -> void:
 		sk.remove_child(sim)
 		sim.free()
 		smooth = Settle.new()
-	var r := rag(sk, _left())
+	var r := rag(sk, _left(), body.tall, girth, weight)
 	sim = r[0]
 	bones = r[1]
 	for n: String in bones:
@@ -826,6 +897,7 @@ func die(v: Vector3, how: String) -> void:
 		bones[n].angular_velocity = Vector3.UP.cross(v) * .25
 	game.men.erase(self)
 	game.fallen.append(self)
+	_died(v, how)
 	game.on_kill(self, how)
 
 func _exit_tree() -> void:
@@ -869,12 +941,12 @@ func _fallen(d: float) -> void:
 		thrown -= d
 		var v: Vector3 = bones.chest.linear_velocity
 		var c := middle()
-		for o in game.men:
-			if o.middle().distance_to(c) < 1.0:
-				o.hurt(75, v.normalized(), o.middle(), "prop")
+		for o: Clockman in game.men.duplicate():      # he takes everyone along whom he meets
+			var m := o.middle()
+			if o not in bowled and Geometry3D.get_closest_point_to_segment(m, c - v * d, c).distance_to(m) < 1.0:
+				bowled.append(o)
+				o.hurt(75, v.normalized(), m, "prop")
 				Fx.play("hit", c, 0)
-				thrown = 0
-				break
 		for p in game.props:
 			if p.kind == "Crate" and p.global_position.distance_to(c) < .8: p.smash(v.normalized())
 		if st > .1 and v.length() < 4:

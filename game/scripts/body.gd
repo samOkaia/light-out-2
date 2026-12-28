@@ -1,6 +1,7 @@
 class_name Body extends RefCounted
 ## Poses the Clockman's skeleton every frame from a few targets (feet, hands, hips, chest, gaze).
 ## Feet stay planted because the foot targets move exactly as fast as the ground.
+const HIPS := .99
 var sk: Skeleton3D; var id := {}; var rest := {}
 # pose, all in body space (feet at y = 0, facing -Z)
 var hip := Vector3.ZERO; var hip_rot := Vector3.ZERO; var chest_rot := Vector3.ZERO; var head_rot := Vector3.ZERO
@@ -8,6 +9,7 @@ var hand_r := Vector3(.36, .95, 0); var gun_dir := Vector3.DOWN; var gun_top := 
 var hand_l := Vector3(-.36, .95, 0); var fing_l := Vector3.DOWN; var two := 1.0
 var foot := [Vector3(-.135, .10, .02), Vector3(.135, .10, .02)]; var foot_pitch := [0.0, 0.0]; var foot_yaw := [0.0, 0.0]
 var knee_out := .12
+var tall := 1.0                        # against a Clockman: every hand and foot target is given in his measure
 var drop := 0.0                        # how far the hips come down so the legs reach
 var grip := {"handL": Basis(), "handR": Basis()}   # undoes the way each hand rests in the model
 var vels := {}                         # speed of every gliding value
@@ -82,6 +84,7 @@ func _measure() -> void:
 	turn.resize(sk.get_bone_count())
 	for n: String in id: turn[id[n]] = rest[n].basis
 	b_hips = id.hips
+	tall = snappedf(_r("hips").y / HIPS, .005) if absf(_r("hips").y / HIPS - 1) > .035 else 1.0
 	b_spine = id.spine
 	b_chest = id.chest
 	b_head = id.head
@@ -121,7 +124,7 @@ func apply() -> void:
 		var arm: Vector3 = tug.get("armL" if i == 0 else "armR", Vector3.ZERO)
 		var thigh: Vector3 = tug.get("legL" if i == 0 else "legR", Vector3.ZERO)
 		var sh := oc + Dc * to_arm[i] + arm
-		var goal: Vector3 = (hand_l if i == 0 else hand_r) + push * .8 + arm * 2.5
+		var goal: Vector3 = (hand_l if i == 0 else hand_r) * tall + push * .8 + arm * 2.5
 		if i == 0 and two > .01: goal = goal.lerp(_support(), two)
 		_ik(sh, goal, arm_l[i].x, arm_l[i].y, Dc * Vector3(x * .75, -1.0, .45))
 		_bone(j[0], frame(ik_mid - sh, ik_pole) * back[0], sh)
@@ -142,4 +145,4 @@ func _across() -> Vector3:
 	return (gun_dir.cross(gun_top).normalized() + gun_dir.normalized() * .45).normalized()
 
 func _support() -> Vector3:
-	return hand_r + gun_dir.normalized() * .36 - gun_top.normalized() * .055 - _across() * .085
+	return hand_r * tall + gun_dir.normalized() * .36 - gun_top.normalized() * .055 - _across() * .085

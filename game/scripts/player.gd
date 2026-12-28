@@ -8,11 +8,14 @@ const SNEAK := 2.1
 const HEAL := 7.0                   # health per second in the dark
 const REACH := 6.0                  # the Clasp in the light, and in the dark
 const REACH_DARK := 8.5
-const CLASP_REST := 1.5             # pause after a throw
+const CLASP_REST := 1.1             # pause after throwing a man
+const CLASP_AGAIN := .35            # and after throwing a thing
+const EARLY := .40                  # a press this long before the claw is ready still counts
+const LATE := .16                   # and what comes into view this long after a press is still taken
 const WIND := .13                   # the claw draws back this long before a throw
 const COIL := .07                   # and before it strikes
 const HOLD_TIME := 6.0              # the Clasp throws him by itself after this
-const THROW := 12.5
+const THROW := 20.0
 const FLY := 40.0                    # speed of the claw on its cable
 const GRIP := .18                   # from the wrist of the claw to what it holds
 const DRINK := Lamp.DRINK                  # seconds to drink a lamp
@@ -36,6 +39,7 @@ var lean_to := Vector3.ZERO         # where it rests: a heavy man in the claw pu
 var sway_v := Vector2.ZERO
 var look_was := Vector2.ZERO
 var running := 0.0
+var asked := 0.0                    # the Clasp was pressed just before it was ready
 var wind := 0.0                     # drawing back before a throw
 var since := 9.0                    # seconds since the last slash
 var hand_l: Node3D
@@ -352,7 +356,16 @@ func _limbs(d: float) -> void:
 	cracked -= d
 	clasp_cd -= d
 	var far := REACH_DARK if light < .2 else REACH
-	if act("clasp") and cracked <= 0 and tear < 0 and (holding or clasp_cd <= 0):
+	asked = EARLY if act("clasp") else asked - d
+	if missed and throw_t > .40 - LATE:                   # it snaps at nothing, and now there is something after all
+		reach = _pick(far)
+		if reach != null:
+			reach_t = 0.0
+			throw_t = 0
+			missed = false
+			Fx.ui("grab", -7)
+	if asked > 0 and cracked <= 0 and tear < 0 and (holding or clasp_cd <= 0) and reach == null and not missed:
+		asked = 0
 		if holding:
 			if wind <= 0: wind = WIND
 		elif reach == null and drinking == null:
@@ -408,7 +421,8 @@ func _reach(d: float) -> void:
 		limbs.bite()
 		hold_t = 0
 		wind = 0
-		if reach is Clockman:
+		if reach is Clockman and not reach.clasped(self): pass         # he has an answer to the claw (a shield, his weight)
+		elif reach is Clockman:
 			holding = reach
 			did.grab += 1
 			limbs.vel[0] *= .05                           # his weight stops the claw dead before it pulls
@@ -467,14 +481,14 @@ func _hold(d: float) -> void:
 	limbs.carry[0] = Vector2(1, .55 if man else .8)
 	limbs.elbow[0] = .75
 	limbs.body = .34 if man else minf(holding.wide + .05, .4)
-	var at := cam.global_position + Basis(Vector3.UP, yaw) * (Basis(Vector3.RIGHT, pitch * .6) * (Vector3(-.80, .14, -1.52) if man else Vector3(-.62, -.06, -1.22)))
+	var at := cam.global_position + Basis(Vector3.UP, yaw) * (Basis(Vector3.RIGHT, pitch * .6) * (Vector3(-.80, .14, -1.52 - holding.girth) if man else Vector3(-.62, -.06, -1.22)))
 	if man:
-		at.y = maxf(at.y, global_position.y + 1.70)
+		at.y = maxf(at.y, global_position.y + 1.70 * holding.body.tall)
 		at += cam.global_basis * Vector3(sin(holding.struggle) * .010, sin(holding.struggle * .83) * .012, 0)   # he fights it
 	else: at.y -= .10 * exp(-hold_t * 5) + minf(holding.mass, 9) * .008      # things sag by their weight
 	if wind > 0:                                          # drawn back over the shoulder before it flies
-		at += cam.global_basis * Vector3(-.20, .14, .50)
-		limbs.pull[0] = 21.0
+		at += cam.global_basis * Vector3(-.26, .18, .62)
+		limbs.pull[0] = 30.0
 	if tear >= 0: at += _tear_claw()
 	if man: at = _room_for_him(at)
 	at = _clear(at)
@@ -487,7 +501,7 @@ func _hold(d: float) -> void:
 	if wind > 0:
 		wind -= d
 		if wind <= 0: _throw()
-	elif man and hold_t > HOLD_TIME and tear < 0: wind = WIND
+	elif man and hold_t > HOLD_TIME * holding.stays and tear < 0: wind = WIND
 
 ## His legs hang below the claw: they are not dragged through cars and walls. He is lifted over what is low, kept nearer before what is high.
 func _room_for_him(at: Vector3) -> Vector3:
@@ -525,7 +539,7 @@ func _after_throw(d: float) -> void:
 		limbs.close_want = -.12 if throw_t > .17 else 1.0
 	else:                                                 # follows through past the point where it let go, and sinks
 		limbs.want[0] = cam.global_transform * Vector3(-.42, .34 - (.36 - throw_t) * 1.1, -1.55)
-		limbs.pull[0] = 17.0
+		limbs.pull[0] = 27.0
 		limbs.close_want = -.10
 	if throw_t <= 0:
 		missed = false
@@ -540,23 +554,45 @@ func _clear(p: Vector3) -> Vector3:
 func _point(n: Node) -> Vector3:
 	return n.middle() + Vector3.UP * .2 if n is Clockman else (n.head.global_position + Vector3(0, -.2, 0) if n is Lamp else n.global_position)
 
+## The spot of this thing that lies nearest to where you look; exactly there if you look at any part of it.
+func _near_spot(n: Node, o: Vector3, dir: Vector3) -> Vector3:
+	if n is Lamp: return _point(n)
+	var X: Transform3D
+	var half: Vector3
+	if n is Clockman:
+		X = Transform3D(Basis.IDENTITY, n.global_position + Vector3.UP * .95)
+		half = Vector3(.26, .85, .26)
+	else:
+		X = n.global_transform.orthonormalized()
+		half = n.room * .5
+	var inv := X.affine_inverse()
+	var a := inv * o
+	var v := inv.basis * dir
+	var q := Vector3.ZERO
+	for i in 4: q = (a + v * maxf(0, (q - a).dot(v))).clamp(-half, half)
+	return X * q
+
+## What the claw would take now. Looking at any part of a thing is enough, and close by is close enough:
+## the nearer the thing, the wider the claw helps.
 func _pick(far: float) -> Node:
 	var best: Node = null
 	var score := 1.0
+	var o := cam.global_position
+	var dir := ahead()
 	var all: Array = game.men + game.street.lamps + game.props
 	for n: Node in all:
-		if n is Lamp and not n.alive or n is Prop and n.kind == "Plank":
-			continue
-		var p := _point(n)
-		var v := p - cam.global_position
-		var L := v.length()
-		if L > (far + 1.5 if n is Lamp else far):
-			continue
-		var a := v.angle_to(ahead())
-		var lim := (.42 if L < 3 else .24) if n is Clockman else .15
+		if n is Lamp and not n.alive or n is Prop and n.held: continue
+		var c := _point(n)
+		var L := c.distance_to(o)
+		if L > (far + 1.5 if n is Lamp else far) or L > 1.2 and (c - o).dot(dir) < 0: continue
+		var p := _near_spot(n, o, dir)
+		var a := (p - o).angle_to(dir) if p.distance_to(o) > .05 else 0.0
+		var lim := (.40 if L < 3 else .22) if n is Clockman else .20 if n is Lamp else lerpf(.34, .13, clampf((L - 1.5) / 4.5, 0, 1))
 		if a > lim: continue
-		var s := a / lim + L * .03 + (0.0 if n is Clockman else .25)
-		if s < score and _open(p, n):
+		var s := a / lim * .75 + L * .03
+		if a > .015: s += 0.0 if n is Clockman else .15 if n is Lamp or n.wide > .09 else .22      # what you look straight at always wins
+		if n == target: s -= .08                          # and it does not jump to and fro between two neighbours
+		if s < score and (_open(p, n) or _open(c, n) or n is Prop and _open(c + Vector3.UP * (n.room.y * .4 + .05), n)):
 			score = s
 			best = n
 	return best
@@ -569,27 +605,49 @@ func lost(n: Node) -> void:
 		limbs.fly = 0
 	if target == n: target = null
 
+## Which way to let go so that it arrives where you look, whatever it weighs. A man near that line is the one you mean.
+func _throw_way(from: Vector3, speed: float) -> Vector3:
+	var o := cam.global_position
+	var dir := ahead()
+	var to := o + dir * 16                                 # farther than this it may drop: a flat throw feels hard, a lob does not
+	var h := _clear_line(o + dir * .5, to)
+	if not h.is_empty(): to = h.position
+	var best := .10
+	for e in game.men:
+		if e == holding: continue
+		var at := e.middle()
+		var L := at.distance_to(o)
+		if L > 26: continue
+		var a := (_near_spot(e, o, dir) - o).angle_to(dir)
+		if a < best and _open(at):
+			best = a
+			to = at + e.velocity * minf(L / speed, .8)
+	var t := from.distance_to(to) / speed
+	return (to - from + Vector3.UP * 4.9 * t * t).normalized()
+
 func _throw() -> void:
-	var dir := (ahead() + Vector3.UP * .10).normalized()
-	Fx.ui("throw", -3)
-	lean_v += Vector3(-.16, -.10, -.22)
+	Fx.ui("throw", 0)
+	lean_v += Vector3(-.30, -.16, -.34)
+	limbs.shock(0, Vector3(.1, 0, -1.0))
 	wind = 0
 	missed = false
 	if holding is Clockman:
 		did.throw += 1
-		holding.release(dir * THROW)
+		holding.release(_throw_way(holding.middle(), THROW * holding.flies) * THROW * holding.flies)
 		game.mark(true)
+		clasp_cd = CLASP_REST
 	else:
 		did.toss += 1
+		var v := Prop.pace(holding.mass)
 		limbs.eye.remove_exception(holding)
 		holding.let_go()
-		holding.hot = 1.6
-		holding.linear_velocity = dir * (17 if holding.mass < 4 else 14)
-		holding.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-4, 4), randf_range(-6, 6))
+		holding.hot = 2.2
+		holding.linear_velocity = _throw_way(holding.global_position, v) * v
+		holding.angular_velocity = Vector3(randf_range(-9, 9), randf_range(-5, 5), randf_range(-9, 9))
+		clasp_cd = CLASP_AGAIN
 	holding = null
 	throw_t = .36
-	clasp_cd = CLASP_REST
-	rumble(.6, .6, .12)
+	rumble(.9, .8, .16)
 
 # ---------------------------------------------------------------- the Fan
 ## Each move: three points of the wrist (start, middle, end), three directions of the Fan, which way its flat side faces at start and end
