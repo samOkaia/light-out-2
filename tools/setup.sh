@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the free tools in a fresh cloud container. Pinned versions.
 set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
 GV=4.7.2-stable; TV=4.7.2.stable
 apt-get update -qq && apt-get install -y -qq mesa-vulkan-drivers vulkan-tools xvfb ffmpeg unzip >/dev/null
 [ -x /opt/bl/bin/python ] || python3.13 -m venv /opt/bl
@@ -16,5 +17,5 @@ if ! command -v godot >/dev/null; then
   unzip -qoj Godot_v${GV}_export_templates.tpz templates/macos.zip templates/version.txt -d "$D"
 fi
 # The surfaces, scanned props and characters are not in git: fetch and convert them (free downloads)
-cd "$(dirname "$0")/.."; for s in textures real cast; do /opt/bl/bin/python assets_src/make_$s.py; done
+cd "$ROOT"; for s in textures real cast; do /opt/bl/bin/python assets_src/make_$s.py; done
 godot --version
