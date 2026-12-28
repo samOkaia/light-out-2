@@ -75,6 +75,11 @@ func shot(at: Vector3, dir: Vector3, power := 1.0) -> void:
 	_noise(3.0)
 	if kind == "Crate" or kind == "Bottle": smash(dir)
 
+## The Fan goes through it: along the plane with this normal, through this point.
+func cut(_at: Vector3, _normal: Vector3, dir: Vector3) -> void:
+	if kind in ["Crate", "Bottle"]: smash(dir)
+	else: push((dir + Vector3.UP * .3) * mass * 6)
+
 func smash(dir: Vector3) -> void:
 	if broken: return
 	broken = true

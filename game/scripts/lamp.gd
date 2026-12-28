@@ -102,6 +102,15 @@ func smash(dir: Vector3) -> void:
 	Fx.burst(head.global_position, dir * .3 + Vector3.DOWN * .3, 26, Color("ffd890"), 4, 1.2, 1.0)
 	go_dark("broken")
 
+func drink_start() -> void: pass
+
+## k runs from 0 to 1 while the claw swallows the light.
+func drink(k: float, _claw: Transform3D) -> void:
+	light.light_energy = 9.0 * (1 - k)
+
+func drink_stop() -> void:
+	if alive: light.light_energy = 9.0
+
 func go_dark(how: String) -> void:
 	if not alive: return
 	alive = false

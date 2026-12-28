@@ -76,6 +76,8 @@ func snap() -> void:
 		vel[s] = Vector3.ZERO
 		drag[s] = Vector3.ZERO
 
+func gulp(_k: float) -> void: pass
+
 ## A push from outside (landing, a blow), in view space.
 func jolt(v: Vector3) -> void:
 	for s in 2: vel[s] += cam.global_basis * v

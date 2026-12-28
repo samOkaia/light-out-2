@@ -1,6 +1,7 @@
 class_name Game extends Node3D
 ## One minute on Tinsel Row: put the lamps out, deal with the shift, walk into the Hotel Adequate.
 var street := Street.new(); var player := Player.new(); var hud := Hud.new(); var fx := Fx.new(); var nav := NavigationRegion3D.new(); var loose := Node3D.new(); var embers: Array[Node3D] = []
+add_child(Gore.new())
 var goal := ""; var sub := ""; var alarmed := false; var over := false; var won := false; var over_t := 0.0; var time := 0.0; var kills := 0; var drunk := 0; var broke := 0; var help_t := 9.0; var pad := false; var menu := false; var menu_i := 0; var show_fps := true; var auto := false; var rain: ShaderMaterial; var pulse := AudioStreamPlayer.new(); var stop_t := 0.0; static var sens := 1.0; static var volume := .8; static var intro := true
 var pace := Pace.new()                 # steps down a little when the machine cannot keep up
 var men: Array[Clockman] = []          # on their feet or in the claw
@@ -224,7 +225,7 @@ func shove_props(at: Vector3, r: float, v: Vector3) -> void:
 func tip() -> String:
 	if over or menu or auto: return ""
 	if player.holding is Clockman:
-		if player.did.throw < 2: return "%s: throw him      %s: finish him" % (["L1", "R1"] if pad else ["Q", "Right mouse"])
+		if player.did.throw < 2: return "%s: throw him      %s: finish him" % (["L1", "R1"] if pad else ["Q", "E"])
 	elif player.gloam >= 80 and player.did.blast < 1: return "%s: let the light out" % ("Triangle" if pad else "F")
 	elif player.target != null and time > 4:
 		if player.target is Clockman and player.did.grab < 2: return "%s: grab him" % ("L1" if pad else "Q")
@@ -458,14 +459,14 @@ func _input(e: InputEvent) -> void:
 
 func _keys() -> void:
 	if InputMap.has_action("shoot"): return
-	var K := {"forward": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D], "jump": [KEY_SPACE], "crouch": [KEY_C, KEY_CTRL], "run": [KEY_SHIFT], "reload": [KEY_R], "clasp": [KEY_Q, KEY_E], "blast": [KEY_F], "aim": [KEY_Z], "full": [KEY_F11], "menu": [KEY_ESCAPE], "accept": [KEY_ENTER, KEY_KP_ENTER], "shoot": [], "fan": [KEY_V], "look_left": [], "look_right": [], "look_up": [], "look_down": []}
+	var K := {"forward": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D], "jump": [KEY_SPACE], "crouch": [KEY_C, KEY_CTRL], "run": [KEY_SHIFT], "reload": [KEY_R], "clasp": [KEY_Q], "blast": [KEY_F], "aim": [KEY_Z], "full": [KEY_F11], "menu": [KEY_ESCAPE], "accept": [KEY_ENTER, KEY_KP_ENTER], "shoot": [], "fan": [KEY_E, KEY_V], "look_left": [], "look_right": [], "look_up": [], "look_down": []}
 	for a: String in K:
 		InputMap.add_action(a, .18)
 		for k: int in K[a]:
 			var e := InputEventKey.new()
 			e.physical_keycode = k
 			InputMap.action_add_event(a, e)
-	for m: Array in [["shoot", MOUSE_BUTTON_LEFT], ["fan", MOUSE_BUTTON_RIGHT], ["clasp", MOUSE_BUTTON_MIDDLE]]:
+	for m: Array in [["shoot", MOUSE_BUTTON_LEFT], ["aim", MOUSE_BUTTON_RIGHT], ["clasp", MOUSE_BUTTON_MIDDLE]]:
 		var e := InputEventMouseButton.new()
 		e.button_index = m[1]
 		InputMap.action_add_event(m[0], e)
