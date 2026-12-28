@@ -53,6 +53,11 @@ static func get_mat(n: String) -> Material:
 		m.shader = INK; m.set_shader_parameter("paint", PAINT); m.set_shader_parameter("tint", Color(.66, .67, .72)); m.set_shader_parameter("tile", 1.0); m.set_shader_parameter("slope", 1.0)
 		m.set_shader_parameter("wet", .30); m.set_shader_parameter("grime", .10); m.set_shader_parameter("lift", 3.6); m.set_shader_parameter("masked", 1.0); m.set_shader_parameter("metal", .10)
 		var f := "res://assets/cast/%s_%%s.png" % n.trim_prefix("crew_"); m.set_shader_parameter("tex_a", load(f % "a")); m.set_shader_parameter("tex_n", load(f % "n"))
+	elif n.begins_with("real_"):
+		# a scanned prop with pictures of its own (assets/real/<name>_a.png colour + ink, _n.png slope, roughness, metal)
+		m.shader = INK; m.set_shader_parameter("paint", PAINT); m.set_shader_parameter("tint", Color(.62, .62, .66)); m.set_shader_parameter("tile", 1.0); m.set_shader_parameter("slope", 1.0)
+		m.set_shader_parameter("wet", .45); m.set_shader_parameter("grime", .25)
+		var f := "res://assets/real/%s_%%s.png" % n.trim_prefix("real_"); m.set_shader_parameter("tex_a", load(f % "a")); m.set_shader_parameter("tex_n", load(f % "n"))
 	else:
 		if not P.has(n): push_error("No paint for material '%s'" % n)
 		var p: Array = P.get(n, ["cloth", "ff00ff", 0., 0., 0.]); var set_name: String = p[0]
