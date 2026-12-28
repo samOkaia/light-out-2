@@ -12,8 +12,9 @@ const CORNERS: Array[Vector2] = [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), 
 const MENU_Y := .26                        # first menu line, share of the height
 const MENU_STEP := 44.0
 # what, keyboard and mouse, PlayStation controller
-const HELP := [["Shoot", "Left mouse", "R2"], ["Fan: slash, tear", "E", "R1"], ["Clasp: grab, throw", "Q", "L1"], ["Blast the light out", "F", "Triangle"],
-	["Aim", "Right mouse", "L2"], ["Reload", "R", "Square"], ["Run", "Shift", "L3"], ["Crouch  /  jump", "C  /  Space", "Circle  /  Cross"], ["Menu  /  full screen", "Esc  /  F11", "Options"]]
+const HELP := [["Shoot", "Left mouse", "R2"], ["Aim  /  reload", "Right mouse  /  R", "L2  /  Square"], ["Clasp: grab, throw", "Q", "L1"], ["Blast the light out", "F", "Triangle"],
+	["Fan: slash", "E", "R1"], ["Cut in a direction", "flick the view + E", "flick the view + R1"], ["Thrust", "hold E, let go", "hold R1, let go"], ["Low cut  /  slam", "E crouched  /  in air", "R1 crouched  /  in air"],
+	["Tear a held man", "E  (+ a direction)", "R1  (+ a direction)"], ["Run", "Shift", "L3"], ["Crouch  /  jump", "C  /  Space", "Circle  /  Cross"], ["Menu  /  full screen", "Esc  /  F11", "Options"]]
 var g: Game
 var font: Font
 var white := 0.0
@@ -133,7 +134,7 @@ func _side(at: Vector3) -> float:
 ## The keys, in columns of `rows` lines.
 func _help(x: float, y: float, w: float, rows: int, a: float) -> void:
 	for i in HELP.size():
-		var at := Vector2(x + (i / rows) * 390.0, y + (i % rows) * 27.0)
+		var at := Vector2(x + (i / rows) * 420.0, y + (i % rows) * 27.0)
 		say(at, HELP[i][0], 17, Color(PALE, a), HORIZONTAL_ALIGNMENT_RIGHT, w)
 		say(at + Vector2(w + 18, 0), HELP[i][2 if g.pad else 1], 17, Color(SOFT, a))
 
@@ -144,7 +145,7 @@ func _menu(W: float, H: float) -> void:
 	for i in r.size():
 		var s := i == g.menu_i
 		say(Vector2(0, H * MENU_Y + i * MENU_STEP), ("›  %s  ‹" % r[i]) if s else r[i], 26, PALE if s else DIM, HORIZONTAL_ALIGNMENT_CENTER, W)
-	_help(W / 2 - 620, H * MENU_Y + r.size() * MENU_STEP + 40, 210, 3, 1)
+	_help(W / 2 - 640, H * MENU_Y + r.size() * MENU_STEP + 36, 210, 4, 1)
 	say(Vector2(0, H - 40), "arrows and Cross to choose, left and right to change" if g.pad else "mouse or arrows to choose, left and right to change", 16, DIM, HORIZONTAL_ALIGNMENT_CENTER, W)
 
 func _card(W: float, H: float) -> void:

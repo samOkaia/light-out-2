@@ -7,6 +7,7 @@ var men: Array[Clockman] = []          # on their feet or in the claw
 var fallen: Array[Clockman] = []
 var waiting: Array[Array] = []         # men built in advance: two shifts from the alley, one from the hotel
 var props: Array[Prop] = []
+var dress: Dress                       # knows what stands where: marks, breakage, paths
 var by := {}                           # kills by means
 var struck := -9.0                     # when the last rifle butt came down
 var taken := 0.0                       # damage you took
@@ -48,7 +49,7 @@ func _ready() -> void:
 	nm.cell_height = .125
 	nm.filter_baking_aabb = AABB(Vector3(-20, -1, -55), Vector3(28, 4, 54))
 	nav.navigation_mesh = nm
-	nav.bake_navigation_mesh(false)
+	dress.paths(nav)
 	player.game = self
 	player.position = Vector3(0, .05, -1.2)
 	add_child(player)
@@ -131,34 +132,9 @@ func _sound(n: String, db: float) -> void:
 	a.play()
 
 func _dress() -> void:
-	street.add_child(Dress.new())             # the scanned furniture of the street, with its colliders
-	var fixed := [["Stall", -4.75, -20.8, PI / 2 , Vector3(2.6, 2.2, 1.3)], ["Stall", 4.7, -26.0, -PI / 2, Vector3(2.6, 2.2, 1.3)], ["Skip", -15.2, -28.9, 0.0, Vector3(1.9, 1.3, 1.2)], ["Cabinet", 5.45, -9.8, -PI / 2, Vector3(.8, 1.4, .5)], ["Cabinet", -5.45, -39.0, PI / 2, Vector3(.8, 1.4, .5)], ["Barrier", -1.7, -17.6, .25, Vector3(2, 1.05, .3)], ["Barrier", 1.9, -39.8, -.2, Vector3(2, 1.05, .3)]]
-	for f: Array in fixed:
-		var b := StaticBody3D.new()
-		b.add_to_group("solid")
-		b.position = Vector3(f[1], .14 if absf(f[1]) > 3.7 else 0.0, f[2])
-		b.rotation.y = f[3]
-		b.add_child(Mats.pick(Prop.GEAR, f[0]))
-		var c := CollisionShape3D.new()
-		c.shape = BoxShape3D.new()
-		c.shape.size = f[4]
-		c.position.y = f[4].y / 2
-		b.add_child(c)
-		street.add_child(b)
-	for z in [-4.5, -11.0, -29.0, -31.0, -49.5]:
-		for x in [-3.95, 3.95]:
-			if z == -29.0 and x > 0 or z == -31.0 and x > 0: continue
-			var b := StaticBody3D.new()
-			b.add_to_group("solid")
-			b.position = Vector3(x, .14, z)
-			b.add_child(Mats.pick(Prop.GEAR, "Bollard"))
-			var c := CollisionShape3D.new()
-			c.shape = CylinderShape3D.new()
-			c.shape.radius = .12
-			c.shape.height = 1.0
-			c.position.y = .5
-			b.add_child(c)
-			street.add_child(b)
+	dress = Dress.new()                       # the furniture of the street, loose and fixed, with its colliders
+	dress.game = self
+	street.add_child(dress)
 	for c: Array in [["Crate", 4.9, .43, -5.2], ["Crate", 5.2, .43, -5.85], ["Crate", 5.0, 1.0, -5.5], ["Bin", -5.2, .55, -3.2], ["Bin", 5.2, .55, -21.8], ["Bin", -9.5, .56, -28.6], ["Crate", -11.2, .43, -31.4], ["Crate", -10.6, .43, -31.5], ["Crate", -10.9, 1.0, -31.4], ["Crate", -3.0, .30, -40.5], ["Crate", -3.6, .30, -40.1], ["Bin", 5.3, .55, -46.5], ["Crate", 5.1, .43, -36.9],
 		["TinA", 4.8, 1.36, -5.4], ["TinB", 5.1, 1.36, -5.6], ["TinC", 4.6, 1.17, -25.2], ["TinA", 4.5, 1.12, -25.7], ["TinB", 4.7, 1.12, -26.1], ["TinA", 4.4, 1.12, -26.5], ["Bottle", 4.6, 1.19, -26.9], ["TinC", -4.6, 1.17, -20.1], ["TinA", -4.5, 1.12, -20.6], ["TinB", -4.6, 1.12, -21.0], ["Bottle", -4.7, 1.19, -21.4], ["Bottle", -4.5, 1.19, -21.6], ["TinA", -1.0, .08, -9.0], ["TinB", 1.9, .06, -11.5], ["TinC", -2.7, .13, -33.6], ["TinA", 1.2, .08, -30.5], ["Bottle", -10.8, 1.44, -31.4], ["TinA", -3.0, .66, -40.5]]:
 		var p := Prop.make(c[0], Vector3(c[1], c[2], c[3]), self)
@@ -201,7 +177,7 @@ func light_at(p: Vector3) -> float:
 		if d > Lamp.RADIUS: continue
 		ray.from = l.head.global_position + Vector3.DOWN * .3
 		if sp.intersect_ray(ray).is_empty():
-			v = maxf(v, 1.15 * (1 - d / Lamp.RADIUS))
+			v = maxf(v, 1.15 * l.strength * (1 - d / Lamp.RADIUS))
 	v = maxf(v, .45 * (1 - p.distance_to(Vector3(0, 1, -52)) / 5))
 	return clampf(v, 0, 1)
 
@@ -210,25 +186,30 @@ static func ground(p: Vector3) -> float: return .14 if absf(p.x) > 3.62 else 0.0
 
 ## Whoever walks here pushes loose things out of the way.
 func shove_props(at: Vector3, r: float, v: Vector3) -> void:
-	for p in props:
+	for p in dress.near:
+		if not is_instance_valid(p) or p.held or p.rested and (p.bars or p.heap >= 0): continue
 		var o := p.global_position - at
-		if absf(o.y) > 1.3 or p.held: continue
+		if absf(o.y) > 1.3: continue
 		o.y = 0
 		var l := o.length()
 		if l > r + p.wide or l < .01: continue
 		o /= l
 		var gain := v.dot(o) * (1.15 if p.mass < 2 else .8) - p.linear_velocity.dot(o)
-		if gain > 0: p.push((o + Vector3.UP * .12) * gain * p.mass)
+		if gain > .05: p.push((o + Vector3.UP * .12) * gain * minf(p.mass, 14))
 
 ## One short line that teaches the next move. Each goes away once you have done it twice.
 func tip() -> String:
 	if over or menu or auto: return ""
 	if player.holding is Clockman:
-		if player.did.throw < 2: return "%s: throw him      %s: finish him" % (["L1", "R1"] if pad else ["Q", "E"])
+		if player.did.throw < 2 or player.did.tear < 2: return "%s: throw him      %s: tear him apart  (flick the view up, down, left or right to choose what comes off)" % (["L1", "R1"] if pad else ["Q", "E"])
 	elif player.gloam >= 80 and player.did.blast < 1: return "%s: let the light out" % ("Triangle" if pad else "F")
 	elif player.target != null and time > 4:
 		if player.target is Clockman and player.did.grab < 2: return "%s: grab him" % ("L1" if pad else "Q")
 		if player.target is Lamp and player.did.drink < 2: return "%s: drink the light" % ("L1" if pad else "Q")
+		if player.target is Prop and player.did.toss < 1: return "%s: pick it up, and again to throw it" % ("L1" if pad else "Q")
+	if player.since < 4 and player.did.left + player.did.right + player.did.over > 3:
+		if player.did.up + player.did.low < 1: return "flick the view while you slash: the cut goes that way"
+		if player.did.thrust < 1: return "hold %s and let go: a long thrust" % ("R1" if pad else "E")
 	return ""
 
 func may_press(e: Clockman) -> bool: return _rank(e) < 2

@@ -15,10 +15,28 @@ uniform float lift = 0.0;        // work clothes that catch every bit of light
 #ifndef WALL
 uniform float masked = 0.0;      // 1 = only lift where the relief picture's alpha says so
 instance uniform float flash : instance_index(0) = 0.0;
+#ifdef MAN
+// a man of flesh: which parts are off (bits), and four bloody places, both measured on his body at rest (CUSTOM0: place, part)
+instance uniform float gone : instance_index(3) = 0.0;
+instance uniform vec4 wound0 : instance_index(4) = vec4(0.0);
+instance uniform vec4 wound1 : instance_index(5) = vec4(0.0);
+instance uniform vec4 wound2 : instance_index(6) = vec4(0.0);
+instance uniform vec4 wound3 : instance_index(7) = vec4(0.0);
+varying vec3 p0; varying float blood;
+float stained(vec4 w, vec3 p) { vec3 v = p - w.xyz; v.y *= v.y < 0.0 ? 0.55 : 1.15; return w.w > 0.0 ? max(0.0, 1.0 - length(v) / w.w) : 0.0; }   // runs down further than up
+#else
+instance uniform float blood : instance_index(2) = 0.0;     // Gore.wet: on the limbs and the gun
+#endif
 #endif
 varying vec3 wp; varying vec3 wn;
 varying float rough; varying float brush; varying vec3 spec0; varying float ao; varying float soft;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = normalize(MODEL_NORMAL_MATRIX * NORMAL); }
+void vertex() {
+#ifdef MAN
+	p0 = CUSTOM0.xyz; if ((uint(gone + 0.5) >> uint(CUSTOM0.w + 0.5) & 1u) == 1u) VERTEX = vec3(0.0);
+	blood = max(max(stained(wound0, p0), stained(wound1, p0)), max(stained(wound2, p0), stained(wound3, p0)));
+#endif
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+}
 void fragment() {
 	vec2 uv = vec2(UV.x, -UV.y) / tile;
 	vec4 a = texture(tex_a, uv); vec4 n = texture(tex_n, uv);
@@ -40,6 +58,19 @@ void fragment() {
 	rough = n.b - gloss - wet * mix(0.10, 0.34, up) * mix(0.6, 1.0, br.g);
 #endif
 	c *= (1.0 - line * 0.88) * (0.505 + 0.495 * ao);
+#ifndef WALL
+	// Blood: hard-edged like ink, dark where thick, bright at the thin rim. Read only where there is some.
+	vec3 glow = vec3(0.0);
+	if (blood > 0.01) {
+#ifdef MAN
+		float q = texture(paint, vec2(p0.x + p0.z * 0.7, p0.y * 0.40) * 0.9).r * 0.70 + (1.0 - n.b) * 0.22 + a.a * 0.16; float x = blood * 1.5 + q * 1.35 - 1.22;
+#else
+		float q = texture(paint, UV * vec2(9.0, 5.0)).r * 0.66 + texture(paint, UV.yx * 23.0).r * 0.34; float x = blood * 0.42 + q - 0.95;
+#endif
+		float in_ = smoothstep(0.0, 0.035, x); float thick = smoothstep(0.02, 0.30, x);
+		vec3 b = mix(vec3(0.135, 0.004, 0.003), vec3(0.046, 0.0012, 0.0016), thick); b = b * (0.55 + 0.45 * ao) * (0.45 + 1.6 * min(dot(c, vec3(0.333)) * 3.0, 0.8)) * (1.0 - line * 0.8); c = mix(c, b, in_ * 0.95); rough = mix(rough, 0.24 + n.b * 0.25, in_ * 0.8); glow = b * in_ * 0.35;
+	}
+#endif
 	rough = clamp(rough + min(far * 0.006, 0.15), 0.10, 1.0);   // calmer highlights in the distance: no sparkle
 	brush = br.g * 0.65 + br.b * 0.35; soft = clamp(0.10 + far * 0.012, 0.10, 0.45);
 	NORMAL = cotangent(NORMAL, VERTEX, UV, (n.rg - 0.5) * 4.0 * slope);
@@ -50,7 +81,7 @@ void fragment() {
 #ifdef WALL
 	EMISSION = c * lift * 0.5;
 #else
-	EMISSION = c * lift * mix(1.0, n.a, masked) * 0.5 + flash * vec3(1.0, 0.9, 0.75);
+	EMISSION = c * lift * mix(1.0, n.a, masked) * 0.5 * (1.0 - min(blood, 1.0) * 0.7) + flash * vec3(1.0, 0.9, 0.75) + glow;
 #endif
 }
 void light() {

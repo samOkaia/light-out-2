@@ -29,14 +29,9 @@ func _ready() -> void:
 	_box(Vector3(-12.6, 0.07, -30), Vector3(13.2, 0.14, 4))
 	for b: Array in JSON.parse_string(FileAccess.get_file_as_string("res://assets/layout.json")): _box(Vector3(b[0], b[1], b[2]), Vector3(b[3], b[4], b[5]))
 	for l: Array in LAMPS:
-		var lamp := Lamp.new(); add_child(lamp); lamp.position = Vector3(l[0], .14, l[1]); lamp.rotation.y = l[2]; lamps.append(lamp); _open_shade(lamp)
+		var lamp := Lamp.new(); add_child(lamp); lamp.position = Vector3(l[0], .14, l[1]); lamp.rotation.y = l[2]; lamps.append(lamp)
 	_omni(Vector3(0, 3.0, -51.4), "ffb070", 3.0, 7.5); _omni(Vector3(-2.0, 9, -50.6), "ff4048", 3.4, 10.0)
 	_omni(Vector3(4.6, 2.0, -12.5), "ffa058", 2.6, 5.5); _omni(Vector3(-4.6, 2.0, -14.0), "ffa860", 2.6, 5.5); _omni(Vector3(-17.8, 2.6, -29.4), "ffb060", 1.4, 5.5)
-## The still copies that cast the lamp head's shadow need our one-sided materials: two-sided ones would shut the light in.
-func _open_shade(lamp: Lamp) -> void:
-	for mi: MeshInstance3D in lamp.find_children("*", "MeshInstance3D", true, false):
-		if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
-			for i in mi.mesh.get_surface_count(): var src := mi.mesh.surface_get_material(i); mi.set_surface_override_material(i, Mats.get_mat(src.resource_name if src else "iron"))
 func _sky() -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = preload("res://shaders/sky.gdshader"); m.set_shader_parameter("paint", Mats.PAINT); return m
 func _omni(p: Vector3, c: String, e: float, r: float) -> OmniLight3D:

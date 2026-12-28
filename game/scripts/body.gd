@@ -19,6 +19,7 @@ var to_arm: Array[Vector3] = []; var to_leg: Array[Vector3] = []; var arm_l: Arr
 var to_spine := Vector3.ZERO; var to_chest := Vector3.ZERO; var to_head := Vector3.ZERO
 var b_hips := 0; var b_spine := 0; var b_chest := 0; var b_head := 0
 var ik_mid := Vector3.ZERO; var ik_end := Vector3.ZERO; var ik_pole := Vector3.ZERO
+var tug := {}                          # what the limbs pull at (a cut's name) -> how far the joint gives, in body space
 # springs that carry hits and swings
 var kick := Vector3.ZERO; var kick_v := Vector3.ZERO; var push := Vector3.ZERO; var push_v := Vector3.ZERO
 
@@ -105,18 +106,22 @@ func apply() -> void:
 	var Ds := Dh.slerp(Dc, .5)
 	var Dk := Dc.slerp(Basis.from_euler(head_rot + kick * .4), .85)
 	var oh := _r("hips") + hip + push + Vector3(0, drop, 0)
-	_bone(b_hips, Dh, oh)
-	var os := oh + Dh * to_spine
+	var low: Vector3 = tug.get("waist", Vector3.ZERO)
+	_bone(b_hips, Dh, oh + low)
+	var os := oh + Dh * to_spine + low * .45
 	_bone(b_spine, Ds, os)
-	var oc := os + Ds * to_chest
+	var oc := os + Ds * to_chest - low * .45
 	_bone(b_chest, Dc, oc)
-	_bone(b_head, Dk, oc + Dc * to_head)
+	_bone(b_head, Dk, oc + Dc * to_head + tug.get("head", Vector3.ZERO))
+	oh += low
 	for i in 2:
 		var x := -1.0 if i == 0 else 1.0
 		var j := limb[i]
 		var back := undo[i]
-		var sh := oc + Dc * to_arm[i]
-		var goal: Vector3 = (hand_l if i == 0 else hand_r) + push * .8
+		var arm: Vector3 = tug.get("armL" if i == 0 else "armR", Vector3.ZERO)
+		var thigh: Vector3 = tug.get("legL" if i == 0 else "legR", Vector3.ZERO)
+		var sh := oc + Dc * to_arm[i] + arm
+		var goal: Vector3 = (hand_l if i == 0 else hand_r) + push * .8 + arm * 2.5
 		if i == 0 and two > .01: goal = goal.lerp(_support(), two)
 		_ik(sh, goal, arm_l[i].x, arm_l[i].y, Dc * Vector3(x * .75, -1.0, .45))
 		_bone(j[0], frame(ik_mid - sh, ik_pole) * back[0], sh)
@@ -127,8 +132,8 @@ func apply() -> void:
 			# the free hand lies under the fore-end: palm up, fingers across and round it, thumb along the barrel
 			var fd := fing_l.slerp(_across(), two) if two > .01 else fing_l
 			_bone(j[2], frame(fd, gun_dir if two > .5 else Vector3.FORWARD) * grip.handL, ik_end)
-		var hj := oh + Dh * to_leg[i]
-		_ik(hj, foot[i], leg_l[i].x, leg_l[i].y, Vector3(x * knee_out, 0, -1).rotated(Vector3.UP, hip_rot.y))
+		var hj := oh + Dh * to_leg[i] + thigh
+		_ik(hj, foot[i] + low + thigh * 1.6, leg_l[i].x, leg_l[i].y, Vector3(x * knee_out, 0, -1).rotated(Vector3.UP, hip_rot.y))
 		_bone(j[3], frame(ik_mid - hj, ik_pole) * back[2], hj)
 		_bone(j[4], frame(ik_end - ik_mid, ik_pole) * back[3], ik_mid)
 		_bone(j[5], Basis.from_euler(Vector3(foot_pitch[i], foot_yaw[i], 0)), ik_end)

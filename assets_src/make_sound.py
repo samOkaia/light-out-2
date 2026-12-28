@@ -67,3 +67,36 @@ for b in range(17):
     k = int(b*.5*SR); q = T(.4); x = sweep(q,110,49,.03)*np.exp(-q/.10)*(1 if b%4 in (0,3) else .5); n = min(len(x),len(pl)-k); pl[k:k+n] += x[:n]
     k += SR//4; x = bp(N(.1),3000,9000)*np.exp(-T(.1)/.012)*.25; n = min(len(x),len(pl)-k); pl[k:k+n] += x[:n] if n > 0 else 0
 save('pulse', pl[:SR*8+SR//2]+0, .5, True)
+# things of the street (prop.gd, fixed.gd)
+R = np.random.default_rng(41)
+t = T(.55); save('chop', bp(N(.55),900,6000)*env(t,.0005,.012)*1.6+sweep(t,210,85,.04)*env(t,.001,.06)*1.5+shards(16,.55,300,1300)*1.1+bp(N(.55),600,3200)*env(np.maximum(t-.03,0),.004,.07)*.7, .8)     # through wood
+t = T(.22); save('knock', sum(np.sin(2*np.pi*f*t)*env(t,.0008,k)*a for f, k, a in ((172,.035,1.),(318,.022,.6),(545,.012,.4)))+bp(N(.22),300,2200)*env(t,.0005,.012)*.8, .6)
+t = T(.8); save('shear', bp(N(.8),1800,9000)*env(t,.002,.09)*1.2+sum(np.sin(2*np.pi*f*t*(1+.004*np.sin(60*t)))*env(t,.002,k)*a for f, k, a in ((1130,.20,.5),(1870,.14,.4),(2960,.10,.35),(4210,.06,.3)))+shards(9,.8,1500,4200)*.5, .7)   # through sheet metal
+t = T(.45); g = (np.sin(2*np.pi*95*t+6*np.sin(17*t)) > -.35); save('rip', bp(N(.45),900,5200)*g*np.exp(-((t-.13)/.10)**2)+bp(N(.45),250,900)*env(t,.01,.08)*.5, .55)
+t = T(.3); save('thud', bp(N(.3),hi=420)*env(t,.002,.045)*2+sweep(t,120,52,.04)*env(t,.002,.07)+bp(N(.3),800,2600)*env(t,.004,.03)*.25, .7)
+t = T(1.1); save('clang', sum(np.sin(2*np.pi*f*t)*env(t,.0008,k)*a for f, k, a in ((233,.28,.8),(389,.24,.7),(612,.20,.6),(947,.13,.5),(1523,.09,.4),(2417,.05,.3)))+bp(N(1.1),700,4500)*env(t,.0005,.018)*1.4, .75)
+s = 3.5; t = T(s); save('water', (bp(N(s),500,6500)*(.75+.25*bp(N(s),hi=9)/.02*.02)+bp(N(s),120,500)*.8), .45, True)
+
+# street lamps: the Clasp bites, drains and crushes them; torn wires; the head falls in the street
+def clang(fs, dur, d): q = T(dur); return sum(np.sin(2*np.pi*f*q+i)*np.exp(-q/(d/(1+i*.35))) for i, f in enumerate(fs))
+t = T(.9); x = clang((212,337,561,893,1420), .9, .16)*.5+bp(N(.9),300,3200)*env(t,.001,.05)*1.6+shards(26,.9,2600,8000)*.6; k = int(.07*SR); x[k:] += (bp(N(.9),180,1500)*env(t,.004,.05)*(1+.8*np.sign(np.sin(2*np.pi*47*t))))[:-k]*1.1; save('lamp_bite', room(x, .6, .2), .75)
+t = T(1.3); f = 1500*np.exp(-t/.55)+70; ph = 2*np.pi*np.cumsum(f)/SR; x = (np.sin(ph)+.45*np.sin(2*ph)+.25*np.sin(3.01*ph))*(.7+.3*np.sin(2*np.pi*50*t))*np.minimum(t/.12,1)*np.minimum((1.3-t)/.15,1); x += .9*np.sin(2*np.pi*50*t+1.5*np.sin(2*np.pi*100*t))*np.exp(-t/.7)*.5+bp(N(1.3),400,2600)*np.sin(np.pi*np.minimum(t/1.15,1))**2*(.6+.4*np.sin(2*np.pi*(9+14*t)*t))*.8; save('lamp_drain', x, .6)
+t = T(.8); x = sweep(t,75,190,.02)*np.exp(-((t-.03)/.022)**2)*1.1+sweep(np.maximum(t-.05,0),130,38,.05)*env(np.maximum(t-.05,0),.002,.11)*(t>.05)*2+bp(N(.8),hi=900)*env(np.maximum(t-.05,0),.001,.04)*(t>.05)*2; x += shards(12,.8,1500,4200)*.22+clang((180,290,470), .8, .09)*.35; save('lamp_pop', x, .85)
+t = T(.5); g = (N(.5) > 1.6)*np.exp(-t/.10); x = bp(g*N(.5),1200,9000)*3+np.sign(np.sin(2*np.pi*100*t))*bp(N(.5),1500,6000)*np.exp(-t/.07)*.9; save('lamp_zap', x, .5)
+t = T(.5); f = 330+90*np.sin(2*np.pi*3.1*t)+60*t; x = np.sin(2*np.pi*np.cumsum(f)/SR+2.2*np.sin(2*np.pi*np.cumsum(f*1.51)/SR))*(np.sin(2*np.pi*33*t+3*t) > .1)*np.sin(np.pi*t/.5)**1.5; save('lamp_creak', bp(x,250,3800)+bp(N(.5),400,2000)*env(t,.001,.03)*.8, .5)
+t = T(1.0); x = clang((118,241,398,655,1012,1730), 1.0, .22)+bp(N(1.0),hi=500)*env(t,.001,.05)*2.4+shards(30,1.0,1800,7000)*.5; k = int(.19*SR); x[k:] += .45*x[:-k]; save('lamp_fall', room(x, .6, .2), .8)
+# ---- flesh
+def crackle(dur, n, lo, hi, d0=.002, d1=.010, late=1.0):
+    o = np.zeros(int(SR*dur))
+    for _ in range(n):
+        a = int(R.random()**late*dur*.92*SR); q = T(.05); x = bp(N(.05), lo, hi)*np.exp(-q/R.uniform(d0, d1))*R.uniform(.15, 1); m = min(len(x), len(o)-a); o[a:a+m] += x[:m]
+    return o
+def squelch(s, f0, f1, k): t = T(s); w = 1+.35*np.sin(2*np.pi*(23+9*np.sin(7*t))*t); return sweep(t*1., f0, f1, k)*env(t, .002, k*1.6)*w
+for i in range(2):          # a blow into something wet: dull body, slap, spatter behind it
+    t = T(.38); save(f'wet{i}', bp(N(.38),hi=520+i*90)*env(t,.0008,.028)*2.4+squelch(.38,230-i*40,62,.045)*1.1+bp(N(.38),900,3800)*env(np.maximum(t-.008,0),.003,.030)*.75+crackle(.38,16,1200,5200,late=1.6)*.45*np.exp(-t/.16), .8)
+t = T(.75); m = np.abs(bp(N(.75),hi=34)); m = m/m.max(); save('rip', (bp(N(.75),1400,7800)*(.25+m)*1.2+crackle(.75,90,2200,8000,.0008,.003)*1.3)*np.minimum(t/.05,1)*np.exp(-np.maximum(t-.42,0)/.10), .55)   # cloth: many threads
+t = T(.95); a = np.abs(bp(N(.95),hi=22)); a = a/a.max(); x = bp(N(.95),300,2100)*(.2+a)*np.minimum(t/.12,1)*np.exp(-np.maximum(t-.5,0)/.12)*1.6+crackle(.95,46,500,3200,.003,.012)*1.5+squelch(.95,120,70,.3)*.5
+k = int(.52*SR); q = T(.95-.52+.01)[:len(x)-k]; x[k:] += (bp(N(1),hi=600)[:len(q)]*env(q,.001,.05)*3+sweep(q,150,45,.05)*env(q,.001,.10)*1.6); save('tear', x, .85)   # sinew gives strand by strand, then lets go
+t = T(.42); x = np.zeros(len(t)); [x.__setitem__(slice(int(p*SR), None), x[int(p*SR):]+((bp(N(.42),700,5200)*1.6+np.sin(2*np.pi*f*t)*.8)*env(t,.0003,.007)+bp(N(.42),hi=420)*env(t,.0005,.03)*1.3)[:len(t)-int(p*SR)]*g) for p, f, g in ((0,410,1.),(.022,530,.7),(.058,340,.85))]; save('bone', room(x,.3,.12), .8)
+t = T(.7); save('splash', bp(N(.7),500,4200)*env(t,.004,.06)*1.3+crackle(.7,70,900,4600,.002,.008,1.7)*1.1+sum(np.sin(2*np.pi*(f+900*np.maximum(t-d,0))*t)*env(np.maximum(t-d,0),.002,.018)*(t>d) for f, d in ((420,.05),(610,.13),(380,.21),(720,.30),(500,.41)))*.35, .65)
+t = T(.16); save('drip', np.sin(2*np.pi*np.cumsum(620+1500*np.exp(-t/.012)*-.3+2600*t)/SR)*env(t,.0015,.020)+bp(N(.16),1500,6000)*env(t,.0005,.004)*.35, .4)

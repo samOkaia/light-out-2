@@ -38,6 +38,12 @@ var log_on := false
 var log_t := 0.0
 var cost := PackedInt32Array()              # microseconds of each frame (without a picture: script, physics, engine)
 var tick := 0
+var trick := ""                             # which cut the hands ask for now: keys, crouch, jump, a flick of the view, or a long press
+var trick_t := -1.0
+const TRICKS := ["", "", "", "left", "right", "up", "over", "low", "slam", "thrust", "flick"]
+var twist := 1.0
+var fetch_t := 3.0
+var tears := false                          # what happens to the man in the claw this time
 
 func _ready() -> void:
 	g = get_parent()
@@ -86,6 +92,7 @@ func _process(d: float) -> void:
 		held_was = p.holding
 		hold = 0
 		if held_was is Clockman: grabs += 1
+		tears = rng.randf() < .5
 	hold += d
 	react -= d
 	var hot: Clockman = null
@@ -121,6 +128,7 @@ func _process(d: float) -> void:
 			print("%5.1f z %5.1f x %4.1f hp %3d gl %3d lit %d men %d light %.2f %s hold %s" % [g.time, p.global_position.z, p.global_position.x, p.hp, p.gloam, g.lit(), g.men.size(), p.light, " ".join(g.men.map(func(e: Clockman) -> String: return "%s%d%s" % [Clockman.S.keys()[e.state].substr(0, 2), int(e.global_position.distance_to(p.global_position)), "." if e.knows else ""])), p.holding != null])
 	if style == "dark" and not mad: _sneak(d, hot)
 	else: _brawl(d, hot, mad)
+	if trick_t >= 0: _trick(d)
 	# stuck: wants to walk but does not get anywhere
 	old_t += d
 	if mad or p.bot.get("move", Vector2.ZERO).length() < .5:        # only counts while he wants to walk all the time
@@ -184,6 +192,7 @@ func _travel(d: float) -> void:
 		_look(p.cam.global_position + Vector3(sin(g.time * 2.5) * 6, 0, -5), d)
 		return
 	p.bot.crouch = false
+	if _fetch(d): return
 	var l := _lamp()
 	if l == null:
 		_walk(Vector3(0, 0, -52), d, true)
@@ -202,6 +211,28 @@ func _travel(d: float) -> void:
 		if off < .05 and fire_t <= 0:
 			p.bot.shoot = true
 			fire_t = rng.randf_range(.45, .7)
+
+## Now and then picks something up, carries it a moment and throws it.
+func _fetch(d: float) -> bool:
+	fetch_t -= d
+	if p.holding is Prop:
+		if hold > .9: p.bot.clasp = true
+		return false
+	if fetch_t > 0 or p.holding != null or _anyone(9): return false
+	if fetch_t < -3.0:
+		fetch_t = 7
+		return false
+	var best: Prop = null
+	for q in g.props:
+		var l := q.global_position.distance_to(p.global_position)
+		if q.wide > .09 and not q.held and l < 5 and (best == null or l < best.global_position.distance_to(p.global_position)): best = q
+	if best == null: return false
+	_move(Vector3.ZERO)
+	if _look(best.global_position, d, true) < .10 and p.target is Prop and p.reach == null and clasp_t <= 0:
+		p.bot.clasp = true
+		clasp_t = 1.0
+		fetch_t = 9
+	return true
 
 func _brawl(d: float, e: Clockman, mad: bool) -> void:
 	p.bot.crouch = false
@@ -230,15 +261,43 @@ func _brawl(d: float, e: Clockman, mad: bool) -> void:
 	_move(go.limit_length(1))
 	if p.gloam > 80 and l < 6: p.bot.blast = true
 	if p.holding is Clockman:
-		if hold > .9 and off < .10: p.bot.clasp = true          # throw him at the next one
+		if hold > .8 and tears and trick_t < 0 and p.tear < 0:
+			_cut(["", "up", "left", "right", "low"][rng.randi() % 5])
+			hold = .1
+			tears = false                     # once is enough: what is left of him is thrown
+		elif not tears and hold > .9 and off < .10: p.bot.clasp = true          # throw him at the next one
 		elif hold > .5 and off < .07 and fire_t <= 0: _fire()
 	elif l < 5.5 and clasp_t <= 0 and off < .2 and e.st > .2:
 		p.bot.clasp = true
 		clasp_t = rng.randf_range(2.6, 4.0)
-	if l < 2.9 and fan_t <= 0 and off < .5:
-		p.bot.fan = true
+	if l < 2.9 and fan_t <= 0 and off < .5 and trick_t < 0 and not p.holding is Clockman:
+		_cut(TRICKS[rng.randi() % TRICKS.size()])
 		fan_t = rng.randf_range(.6, 1.0)
 	elif off < .06 and fire_t <= 0 and l > 2.5: _fire()
+
+func _cut(what: String) -> void:
+	trick = what
+	trick_t = 0
+	twist = -twist
+
+func _trick(d: float) -> void:
+	var was := trick_t
+	trick_t += d
+	var tap := .10
+	match trick:
+		"left": p.bot.move = Vector2(-1, 0)
+		"right": p.bot.move = Vector2(1, 0)
+		"up": p.bot.move = Vector2(0, 1)
+		"over":
+			p.bot.move = Vector2(0, -1)
+			p.bot.run = p.holding == null
+		"low": p.bot.crouch = true
+		"slam":
+			p.bot.jump = was <= 0
+			tap = .22
+		"flick": p.yaw += 5.0 * twist * d
+	p.bot.fan = trick_t >= tap and (was < tap or trick == "thrust")
+	if trick_t > (tap + .4 if trick == "thrust" else tap + .02): trick_t = -1
 
 func _fire() -> void:
 	p.bot.shoot = true
@@ -251,9 +310,10 @@ func _sneak(d: float, e: Clockman) -> void:
 	for o in g.men: worry = maxf(worry, o.seen if o != p.holding else 0.0)
 	if p.holding is Clockman:
 		_move(Vector3.ZERO)
-		if hold > .8 and fan_t <= 0:
-			p.bot.fan = true
-			fan_t = .8
+		if hold > .8 and fan_t <= 0 and trick_t < 0:
+			if p.holding.gone: p.bot.clasp = true
+			else: _cut(["", "up", "left", "right", "low"][rng.randi() % 5])
+			fan_t = 1.3
 		return
 	if e and _sees(e):
 		var l := e.global_position.distance_to(p.global_position)
@@ -305,6 +365,7 @@ func _report() -> void:
 	var guns := 0
 	for k: String in g.by: guns += g.by[k]
 	print("AUTO %s: %s in %.1f s | kills %d %s, left %d | lamps drunk %d broken %d | damage %d, lowest health %d | fighting %.1f s, within 4 m %d%% | grabs %d | in the dark %.0f s | stuck %d" % [style, "WON" if g.won else ("LOST" if g.over else "TIME OUT"), g.time, g.kills, g.by, g.men.size(), g.drunk, g.broke, g.taken, low, fight, roundi(100 * close / maxf(fight, .01)), grabs, dark_t, stuck])
+	print("AUTO moves %s, parts torn off %s" % [str(p.did).replace('"', ""), str(p.tears).replace('"', "")])
 	set_process(false)
 	get_tree().quit()
 

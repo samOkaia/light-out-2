@@ -90,6 +90,17 @@ var ember := false
 var lying := false                         # at rest: no work at all
 var beat := randi() % 4
 var owed := 0.0                            # time not yet shown in his pose
+# coming apart (Gore.cut)
+var gone := 0                              # bit per part that is off, see parts.gd
+var wounds: Array[Vector4] = [Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
+var wound_i := 0
+var kit := {}                              # what this model can lose: Lean.kept
+var bleed := -1.0                          # seconds left with a limb off
+var writhe := 0.0                          # on the ground, not quite gone
+var speed_was := Vector3.ZERO
+var slap := 0.0
+var slid := Vector3.ZERO
+var pooled := false
 # look
 var lens := 0.0
 var flash := 0.0
@@ -118,6 +129,7 @@ func _ready() -> void:
 	for m: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		meshes.append(m)
 	Lean.dress(model, scene.resource_path, meshes)
+	kit = Lean.kept.get(scene.resource_path, {})
 	_box(ROOM)
 	process_priority = 20                     # after the player and the limbs, so a held man never trails the claw
 	yaw_was = yaw
@@ -157,12 +169,18 @@ func wake() -> void:
 	game.men.append(self)
 
 func alive() -> bool: return state != S.DEAD
+## Can this still come off? The waist also parts when a leg is already gone.
+func whole(cut: String) -> bool: return gone & (1 << Parts.CUTS[cut][1][0]) == 0
+## Where a bone is now, standing or fallen.
+func bone_at(n: String) -> Transform3D:
+	if state == S.DEAD and bones.has(n): return bones[n].global_transform * bones[n].body_offset.affine_inverse()
+	return sk.global_transform * sk.get_bone_global_pose(body.id[n])
 func fighting() -> bool: return state >= S.FIGHT and state != S.DEAD
 func forward() -> Vector3: return Vector3(-sin(yaw), 0, -cos(yaw))
 func middle() -> Vector3:
 	if state == S.DEAD and bones.has("chest"): return bones.chest.global_position
 	return model.global_transform * (Vector3(0, 1.25, 0) + body.hip)
-func head_pos() -> Vector3: return sk.global_transform * sk.get_bone_global_pose(body.id.head) * Vector3(0, .14, 0)
+func head_pos() -> Vector3: return bone_at("head") * Vector3(0, .14, 0)
 
 # ---------------------------------------------------------------- mind
 func _physics_process(d: float) -> void:
@@ -170,9 +188,12 @@ func _physics_process(d: float) -> void:
 	if state == S.DEAD:
 		_fallen(d)
 		return
-	if state == S.HELD: return
+	if state == S.HELD:
+		_bleeds(d)
+		return
 	st += d
 	cool -= d
+	if _bleeds(d): return
 	if alert_in > 0:
 		alert_in -= d
 		if alert_in <= 0: alert(false)
@@ -294,6 +315,14 @@ func _physics_process(d: float) -> void:
 	velocity = Vector3(hv.x, velocity.y - 18 * d if not is_on_floor() else -.5, hv.z)
 	move_and_slide()
 
+## A limb is off: he staggers a few seconds more. True when it is over.
+func _bleeds(d: float) -> bool:
+	if bleed < 0: return false
+	bleed -= d
+	if bleed > 0: return false
+	die(velocity * .5 + forward() * .6, "bled")
+	return true
+
 func _flat(v: Vector3) -> float: return Vector2(v.x, v.z).length()
 
 func _go(p: Vector3) -> Vector3:
@@ -402,16 +431,39 @@ func hurt(dmg: float, dir: Vector3, at: Vector3, how: String) -> void:
 	var hard := how != "gun"
 	body.impulse(Vector3(-l.z * 7, l.x * 5, -l.x * 5) * (1.5 if hard else 1.0), Vector3(l.x, -.15, l.z) * (2.2 if hard else 1.2))
 	velocity += Vector3(dir.x, 0, dir.z) * (5.0 if how == "slash" else 1.8 if how == "gun" else 3.6)
-	Fx.burst(at, -dir, 7, Color("ffb648") if how != "head" else Color("fff0d0"), 4)
-	if hp <= 0: die(dir * (4.6 if how == "slash" else 5.5 if how == "prop" else 3.0) + Vector3.UP * 1.0, how)
+	if how in ["gun", "head", "shield", "held"]: Fx.burst(at, -dir, 3, Color("ffb648") if how != "head" else Color("fff0d0"), 4)
+	Gore.wound(self, at, dir, how)
+	if hp <= 0:
+		var v := dir * (4.6 if how == "slash" else 5.5 if how == "prop" else 3.0) + Vector3.UP * 1.0
+		var off := _loses(dir, at, how)
+		fell = how
+		if off != "": Gore.cut(self, off, dir.cross(Vector3.UP), dir)
+		die(v, how)                            # does nothing if the cut has already ended him
+	elif bleed >= 0: pass
 	elif state != S.HELD:
 		state = S.STUN
 		st = 0
 		stunned = .8 if hard else .38
 		game.on_alert(self)
 
+var fell := ""                             # what the last blow was, for the count
+
+## A killing blow may take something off: from above the head or an arm, low a leg, across whatever is on that side.
+func _loses(dir: Vector3, at: Vector3, how: String) -> String:
+	var low := at.y - (global_position.y if state != S.HELD else model.global_position.y)
+	var side := "R" if (at - middle()).dot(model.global_basis.x) - dir.dot(model.global_basis.x) * .25 > 0 else "L"
+	var x := randf()
+	if how == "head": return "head"
+	if gone or how in ["gun", "shield", "held", "bled", "test", "throw"]: return ""
+	if how == "slash" and player and player.has_method("_part_of"): return ""      # the move itself has chosen (player.gd)
+	if how == "prop": return "arm" + side if x < .18 else ""
+	if how in ["sweep", "low"] or low < .80: return "leg" + side
+	if how in ["chop", "slam"] or dir.y < -.45: return "head" if x < .45 else "arm" + side if x < .85 else "waist"
+	if how in ["thrust", "pierce"]: return ""
+	return "arm" + side if x < .38 else "head" if x < .60 else "waist" if x < .85 else ""
+
 func stun(t: float) -> void:
-	if state >= S.HELD: return
+	if state >= S.HELD or bleed >= 0: return
 	state = S.STUN
 	st = 0
 	stunned = t
@@ -436,6 +488,7 @@ func grab(p: Vector3) -> void:
 	game.on_alert(self)
 
 func release(v: Vector3) -> void:
+	bleed = -1
 	thrown = .9
 	die(v, "throw")
 
@@ -499,6 +552,7 @@ func _hang(d: float) -> void:
 	var s := sin(struggle)
 	var c := cos(struggle * .83)
 	var leg_dir := B.inverse() * (bob2 - bob1).normalized()
+	_give(d)
 	body.springs(d)
 	body.glide("two", 0.0, 7, d)
 	body.knee_out = lerpf(body.knee_out, .25, 1 - exp(-8 * d))
@@ -518,6 +572,15 @@ func _hang(d: float) -> void:
 		body.foot_pitch[i] = lerpf(body.foot_pitch[i], -.65 + sin(q) * .2, 1 - exp(-9 * d))
 		body.foot_yaw[i] = lerpf(body.foot_yaw[i], 0, 1 - exp(-9 * d))
 	body.apply()
+
+## What the limbs pull at gives way (Gore.strain sets it every frame); let go, it springs back.
+var strained := 0.0
+func _give(d: float) -> void:
+	strained -= d
+	if strained > 0 or body.tug.is_empty(): return
+	for n: String in body.tug.keys():
+		body.tug[n] *= exp(-12 * d)
+		if body.tug[n].length() < .002: body.tug.erase(n)
 
 ## Keeps a weight at the string's length and inside a cone around an axis (cosine limit).
 func _string(a: Vector3, p: Vector3, length: float, axis: Vector3, least: float) -> Vector3:
@@ -625,7 +688,10 @@ func _pose(d: float) -> void:
 	var lean_z := clampf(-lv.x * .022 - acc.x * .010, -.2, .2)
 	body.springs(d)
 	body.knee_out = .14
-	body.glide("two", 1.0, 10, d)
+	body.glide("two", 1.0 if gone & 12 == 0 else 0.0, 10, d)
+	if gone & 12:                             # one arm: the other holds the gun low, or the stump
+		body.glide("hand_l", Vector3(-.05, 1.22 + sin(st * 9) * .02, -.24) if gone & 8 else Vector3(-.3, .95, 0), 9, d)
+		body.glide("fing_l", Vector3(.9, .4, 0), 9, d)
 	body.glide("hip_rot", Vector3(lean_x * .5, sin(w) * .12 * amp, sin(w) * .035 * amp + lean_z * .5), 12, d)
 	var swing_arm := sin(w) * amp
 	var pit := 0.0
@@ -675,11 +741,19 @@ func _pose(d: float) -> void:
 const FLESH := {"hips": [.15, .12, 16., 0, 0], "chest": [.17, .24, 20., 22, 18], "head": [.12, .24, 5., 32, 30], "armL": [.06, .30, 3., 72, 30], "armR": [.06, .30, 3., 72, 30],
 	"foreL": [.05, .28, 2.5, 60, 12], "foreR": [.05, .28, 3.5, 60, 12], "thighL": [.08, .44, 8., 50, 15], "thighR": [.08, .44, 8., 50, 15], "shinL": [.065, .42, 5., 48, 6], "shinR": [.065, .42, 5., 48, 6]}
 
-## Built only when he falls: the living cost nothing extra.
-func _ragdoll() -> void:
-	sim = PhysicalBoneSimulator3D.new()
-	sk.add_child(sim)
+## The bones that carry weight, of the parts still there, leading bone first.
+func _left() -> Array[String]:
+	var out: Array[String] = []
 	for n: String in FLESH:
+		if not gone >> Parts.OF[n] & 1: out.append(n)
+	return out
+
+## A falling body from some of the bones. Built only when needed: the living cost nothing extra. The first bone leads.
+static func rag(on: Skeleton3D, names: Array[String]) -> Array:
+	var s := PhysicalBoneSimulator3D.new()
+	var all := {}
+	on.add_child(s)
+	for n in names:
 		var f: Array = FLESH[n]
 		var p := PhysicalBone3D.new()
 		p.name = "P" + n
@@ -692,7 +766,7 @@ func _ragdoll() -> void:
 		p.body_offset = Transform3D(Basis.IDENTITY, Vector3(0, f[1] * .5, 0))
 		p.mass = f[2]
 		p.joint_offset = Transform3D(Basis(Vector3.BACK, PI / 2), Vector3(0, -f[1] * .5, 0))
-		if n != "hips":
+		if n != names[0]:
 			p.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
 			p.set("joint_constraints/swing_span", f[3])
 			p.set("joint_constraints/twist_span", f[4])
@@ -703,8 +777,34 @@ func _ragdoll() -> void:
 		p.friction = .9
 		p.bounce = 0
 		p.can_sleep = true
-		sim.add_child(p)
-		bones[n] = p
+		s.add_child(p)
+		all[n] = p
+	s.physical_bones_start_simulation()
+	return [s, all]
+
+## Lets him fall, or what is left of him: also used again when a fallen man loses something more.
+func _ragdoll() -> void:
+	var v := {}
+	if sim:
+		_lie(false)
+		smooth.place(sk)
+		for n: String in bones: v[n] = [bones[n].linear_velocity, bones[n].angular_velocity]
+		sk.remove_child(smooth)
+		smooth.free()
+		sk.remove_child(sim)
+		sim.free()
+		smooth = Settle.new()
+	var r := rag(sk, _left())
+	sim = r[0]
+	bones = r[1]
+	for n: String in bones:
+		smooth.add(bones[n], body.id[n])
+		if v.has(n):
+			bones[n].linear_velocity = v[n][0]
+			bones[n].angular_velocity = v[n][1]
+	smooth.lead(sk)
+	sk.add_child(smooth)
+	_wrap()
 
 func die(v: Vector3, how: String) -> void:
 	if state == S.DEAD: return
@@ -715,13 +815,12 @@ func die(v: Vector3, how: String) -> void:
 	flash = .15
 	shape.set_deferred("disabled", true)
 	collision_layer = 0
+	bleed = -1
+	body.tug.clear()
 	Fx.play("dial" if how == "head" else "hit", middle(), -3)
-	if how == "head": Fx.burst(head_pos(), -v.normalized(), 22, Color("fff0d0"), 5, 1.2)
+	if how == "head": Fx.burst(head_pos(), -v.normalized(), 12, Color("fff0d0"), 5, 1.2)
 	_ragdoll()
-	sim.physical_bones_start_simulation()
-	for n: String in bones: smooth.add(bones[n], body.id[n])
-	sk.add_child(smooth)
-	_wrap()
+	slid = middle()
 	for n: String in bones:
 		bones[n].linear_velocity = v * (1.15 if n in ["chest", "head"] else .9) + Vector3(randf_range(-.4, .4), 0, randf_range(-.4, .4))
 		bones[n].angular_velocity = Vector3.UP.cross(v) * .25
@@ -751,14 +850,8 @@ func _lie(yes: bool) -> void:
 	lying = yes
 	if yes:
 		_wrap()
-		var at: Array[Transform3D] = []
-		var inv := sk.global_transform.affine_inverse()
-		for n: String in FLESH: at.append(inv * bones[n].global_transform * bones[n].body_offset.affine_inverse())
 		sk.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_MANUAL
-		var i := 0
-		for n: String in FLESH:             # from the hips outward, so each bone finds its parent in place
-			sk.set_bone_global_pose(body.id[n], at[i])
-			i += 1
+		smooth.place(sk)
 	else:
 		smooth.fresh()
 		sk.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_IDLE
@@ -771,6 +864,7 @@ func _fallen(d: float) -> void:
 		return
 	smooth.step()
 	if beat % 4 == 0: _wrap()
+	_mess(d)
 	if thrown > 0:
 		thrown -= d
 		var v: Vector3 = bones.chest.linear_velocity
@@ -786,7 +880,34 @@ func _fallen(d: float) -> void:
 		if st > .1 and v.length() < 4:
 			Fx.play("hit", c, -2)
 			thrown = 0
-	if not ember and (st > 2.5 or st > .7 and bones.chest.linear_velocity.length() < 1.2):
+	if writhe <= 0 and not ember and (st > 2.5 or st > .7 and bones.chest.linear_velocity.length() < 1.2):
 		ember = true
 		game.drop_ember(middle())
-	if ember and thrown <= 0 and smooth.still > 20 and PhysicsServer3D.body_get_state(bones.chest.get_rid(), PhysicsServer3D.BODY_STATE_SLEEPING): _lie(true)
+	if ember and thrown <= 0 and pooled and smooth.still > 20 and PhysicsServer3D.body_get_state(bones.chest.get_rid(), PhysicsServer3D.BODY_STATE_SLEEPING): _lie(true)
+
+## What a falling, sliding, lying body leaves behind.
+func _mess(d: float) -> void:
+	var v: Vector3 = bones.chest.linear_velocity
+	var c := middle()
+	slap -= d
+	if slap <= 0 and st > .05 and speed_was.length() > 4.2 and (speed_was - v).length() > 2.8:
+		slap = .35
+		Gore.slap(c, speed_was, clampf(speed_was.length() * .12, .5, 1.5))
+	speed_was = speed_was.lerp(v, .5)
+	if v.length() > .7 and c.y - Game.ground(c) < .42:
+		if _flat(c - slid) > .30:
+			Gore.smear(slid, c)
+			slid = c
+	elif c.y - Game.ground(c) >= .42: slid = c
+	if not pooled and st > .8 and v.length() < .5:
+		pooled = true
+		var at := c
+		if gone & 1: at = bone_at("chest") * Vector3(0, .24, 0)
+		Gore.pool(at, 1.0 if gone == 0 else 1.35)
+	if writhe > 0:                             # not quite gone: claws at the street, arches, kicks with what is left
+		writhe -= d
+		if beat % 9 == 0:
+			var k := minf(writhe, 1.0) * sin(writhe * 7)
+			for n: String in ["foreL", "foreR", "shinL", "shinR", "head"]:
+				if bones.has(n): bones[n].apply_central_impulse((bones[n].global_basis.y * .5 + Vector3.UP * .7) * k * bones[n].mass * randf_range(.4, 1.1))
+			bones.chest.apply_central_impulse(Vector3.UP * absf(k) * 9)
