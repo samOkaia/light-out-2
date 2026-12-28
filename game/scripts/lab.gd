@@ -25,6 +25,14 @@ func _ready() -> void:
 	if strip:
 		Auto.draw(g, false)
 		g.hud.visible = view == "eyes"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--limbs="):          # the player's own arms and limbs: see limb_review.gd
+			var r := LimbReview.new()
+			r.g = g
+			r.p = p
+			r.lab = self
+			add_child(r)
+			return
 	await get_tree().process_frame
 	await get_tree().physics_frame
 	for t: String in todo:

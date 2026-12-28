@@ -124,7 +124,7 @@ func _draw() -> void:
 		say(Vector2(0, H * .74), word, 25, Color(.56, .68, 1, a), HORIZONTAL_ALIGNMENT_CENTER, W)
 	if tip_a > 0: say(Vector2(0, H * .82), tip, 18, Color(PALE, tip_a), HORIZONTAL_ALIGNMENT_CENTER, W)
 	if g.help_t > 0 and not g.auto: _help(W - 500, H * .30, 240, HELP.size(), minf(1, g.help_t))
-	if g.show_fps: say(Vector2(W - 434, 32), "%d frames per second   %d x %d" % [Engine.get_frames_per_second(), get_window().size.x, get_window().size.y], 15, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 400)
+	if g.show_fps: say(Vector2(W - 834, 32), "%d frames per second   %d x %d%s" % [Engine.get_frames_per_second(), get_window().size.x, get_window().size.y, g.pace.words()], 15, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 800)
 
 func _side(at: Vector3) -> float:
 	var v := at - g.player.global_position

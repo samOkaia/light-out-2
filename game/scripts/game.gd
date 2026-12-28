@@ -2,6 +2,7 @@ class_name Game extends Node3D
 ## One minute on Tinsel Row: put the lamps out, deal with the shift, walk into the Hotel Adequate.
 var street := Street.new(); var player := Player.new(); var hud := Hud.new(); var fx := Fx.new(); var nav := NavigationRegion3D.new(); var loose := Node3D.new(); var embers: Array[Node3D] = []
 var goal := ""; var sub := ""; var alarmed := false; var over := false; var won := false; var over_t := 0.0; var time := 0.0; var kills := 0; var drunk := 0; var broke := 0; var help_t := 9.0; var pad := false; var menu := false; var menu_i := 0; var show_fps := true; var auto := false; var rain: ShaderMaterial; var pulse := AudioStreamPlayer.new(); var stop_t := 0.0; static var sens := 1.0; static var volume := .8; static var intro := true
+var pace := Pace.new()                 # steps down a little when the machine cannot keep up
 var men: Array[Clockman] = []          # on their feet or in the claw
 var fallen: Array[Clockman] = []
 var waiting: Array[Array] = []         # men built in advance: two shifts from the alley, one from the hotel
@@ -13,6 +14,7 @@ var ray := PhysicsRayQueryParameters3D.new()
 # each group: men, each with the points of his round
 const MEN := [[[1.6, -14], [2.2, -20]], [[-2.0, -20.5], [-1.4, -24]], [[-1.8, -28.5], [-1.2, -31]], [[1.0, -29], [2.6, -24]], [[-9, -30], [-13, -29.6]],
 	[[2.4, -33], [-2.2, -36]], [[-4.9, -37], [-1.5, -34]], [[-2, -45], [2.6, -43]], [[4.9, -41], [4.9, -46]], [[.8, -48.5]]]
+const MOON_WET := .6                    # most of the row stands in the moon's shadow: the reflection gets the average
 const ALLEY := [[[-14.5, -30.6]], [[-16, -30.2]], [[-17.5, -30.6]]]          # out of the alley when three lamps are left, and again at one
 const LAST := [[[-.7, -51.8]], [[.7, -51.6]], [[-.3, -52.2]], [[.4, -52.3]]]  # out of the hotel when the row is dark
 
@@ -21,6 +23,13 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var lab := args.has("--lab")
 	auto = args.has("--auto") or lab
+	if auto:                                  # same number, same run: before and after can be compared
+		var sd := 1
+		for a in args:
+			if a.begins_with("--seed="): sd = int(a.get_slice("=", 1))
+		seed(sd)
+	var bench := Bench.wanted()
+	auto = auto or bench                      # nobody plays during the speed test, and the mouse is left alone
 	process_priority = 30                 # after the camera has moved: mirror, rain and HUD must match it
 	add_child(street)
 	add_child(fx)
@@ -43,9 +52,11 @@ func _ready() -> void:
 	player.game = self
 	player.position = Vector3(0, .05, -1.2)
 	add_child(player)
-	if not lab:
+	if not lab and not bench:
 		for m: Array in MEN: spawn(m)
 		waiting = [_reserve(ALLEY.slice(0, 2)), _reserve(ALLEY), _reserve(LAST)]
+	_two_moons()
+	Lean.still(street)
 	var cl := CanvasLayer.new()
 	hud.g = self
 	cl.add_child(hud)
@@ -62,14 +73,38 @@ func _ready() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(volume))
 	Engine.time_scale = 1.0
 	if not auto:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if not Bench.back: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		if intro:
 			intro = false
 			_window()
 	get_tree().create_timer(2.5, false).timeout.connect(whisper.bind("five little suns. put them out."))
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	if auto: add_child(load("res://scripts/%s.gd" % ("lab" if lab else "auto")).new())
+	if not auto or args.has("--pace"):
+		pace.g = self
+		add_child(pace)
+	if bench:
+		var b := Bench.new()
+		b.g = self
+		cl.add_child(b)
+	elif auto: add_child(load("res://scripts/%s.gd" % ("lab" if lab else "auto")).new())
 	for n in [street, player, fx, loose]: n.process_mode = Node.PROCESS_MODE_PAUSABLE
+	if Bench.back and not auto: toggle_menu(true)     # back from the speed test: the menu, not the middle of the street
+	Bench.back = false
+
+## Every picture draws its own moon shadows, the reflection too. In the wet ground nobody can see them, so it gets a moon without.
+func _two_moons() -> void:
+	for m: DirectionalLight3D in street.find_children("*", "DirectionalLight3D", true, false):
+		var o: DirectionalLight3D = m.duplicate()
+		o.shadow_enabled = false
+		o.light_energy *= MOON_WET
+		o.layers = 1 << 18
+		m.layers = 1 << 19
+		m.get_parent().add_child(o)
+	street.mirror.cam.cull_mask |= 1 << 18
+	player.cam.cull_mask &= ~(1 << 18)
+
+func _exit_tree() -> void:
+	if not pace.is_inside_tree(): pace.free()
 
 func _window() -> void:
 	if OS.has_feature("template"): get_window().mode = Window.MODE_MAXIMIZED
@@ -96,6 +131,7 @@ func _sound(n: String, db: float) -> void:
 	a.play()
 
 func _dress() -> void:
+	street.add_child(Dress.new())             # the scanned furniture of the street, with its colliders
 	var fixed := [["Stall", -4.75, -20.8, PI / 2 , Vector3(2.6, 2.2, 1.3)], ["Stall", 4.7, -26.0, -PI / 2, Vector3(2.6, 2.2, 1.3)], ["Skip", -15.2, -28.9, 0.0, Vector3(1.9, 1.3, 1.2)], ["Cabinet", 5.45, -9.8, -PI / 2, Vector3(.8, 1.4, .5)], ["Cabinet", -5.45, -39.0, PI / 2, Vector3(.8, 1.4, .5)], ["Barrier", -1.7, -17.6, .25, Vector3(2, 1.05, .3)], ["Barrier", 1.9, -39.8, -.2, Vector3(2, 1.05, .3)]]
 	for f: Array in fixed:
 		var b := StaticBody3D.new()
@@ -355,7 +391,7 @@ func _process(d: float) -> void:
 
 # ---------------------------------------------------------------- keys, pad, menu
 func menu_rows() -> Array:
-	return ["Continue", "Start again", "Look speed  %d" % roundi(sens * 10), "Sound  %d" % roundi(volume * 10), "Full screen  " + ("on" if get_window().mode == Window.MODE_FULLSCREEN else "off"), "Show frame rate  " + ("on" if show_fps else "off"), "Quit"]
+	return ["Continue", "Start again", "Look speed  %d" % roundi(sens * 10), "Sound  %d" % roundi(volume * 10), "Full screen  " + ("on" if get_window().mode == Window.MODE_FULLSCREEN else "off"), "Show frame rate  " + ("on" if show_fps else "off"), "Speed test  (half a minute)", "Quit"]
 
 func toggle_menu(on: bool) -> void:
 	menu = on
@@ -411,8 +447,14 @@ func _input(e: InputEvent) -> void:
 		5:
 			if go or side != 0: show_fps = not show_fps
 		6:
+			if go:
+				Bench.on = true
+				menu = false
+				get_tree().paused = false
+				get_tree().reload_current_scene()
+		7:
 			if go: get_tree().quit()
-	get_viewport().set_input_as_handled()
+	if is_inside_tree(): get_viewport().set_input_as_handled()
 
 func _keys() -> void:
 	if InputMap.has_action("shoot"): return

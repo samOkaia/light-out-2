@@ -9,6 +9,8 @@ const HEAL := 7.0                   # health per second in the dark
 const REACH := 6.0                  # the Clasp in the light, and in the dark
 const REACH_DARK := 8.5
 const CLASP_REST := 1.5             # pause after a throw
+const WIND := .13                   # the claw draws back this long before a throw
+const COIL := .07                   # and before it strikes
 const HOLD_TIME := 6.0              # the Clasp throws him by itself after this
 const THROW := 12.5
 const SLASH := 50.0
@@ -16,16 +18,27 @@ const SHOT := 28.0
 const NOISE := 17.0                 # metres at which a shot is heard
 var game: Game; var cam := Camera3D.new(); var limbs := Limbs.new(); var yaw := 0.0; var pitch := 0.0; var hp := 100.0; var gloam := 20.0; var ammo := 6; var light := 0.0; var noise := 0.0
 var crouch := false; var height := 1.66; var sens := 1.0; var bob := 0.0; var gun := Node3D.new(); var drum: Node3D; var hammer: Node3D; var rec := Vector3.ZERO; var rec_v := Vector3.ZERO; var kick := 0.0; var kick_v := 0.0; var sway := Vector2.ZERO; var shot_cd := 0.0; var reload := 0.0; var drum_a := 0.0; var aim := 0.0
-var holding: Node = null; var hold_t := 0.0; var reach: Node = null; var reach_t := 0.0; var throw_t := 0.0; var slash_t := -1.0; var slash_dir := 1.0; var slash_hit := false; var cracked := 0.0; var drinking: Lamp = null; var hurt_t := 0.0; var hurt_from := Vector3.ZERO; var stepped := 0.0; var shape := CollisionShape3D.new(); var dip := 0.0; var was_floor := true; var shake := 0.0; var rays := 0.0; var fall_v := 0.0
+var holding: Node = null; var hold_t := 0.0; var reach: Node = null; var reach_t := 0.0; var throw_t := 0.0; var slash_t := -1.0; var slash_dir := 1.0; var slash_hit := false; var cracked := 0.0; var drinking: Lamp = null; var hurt_t := 0.0; var hurt_from := Vector3.ZERO; var shape := CollisionShape3D.new(); var dip := 0.0; var was_floor := true; var rays := 0.0; var fall_v := 0.0
 var flare := 0.0                    # seconds during which your own muzzle flash gives you away
 var ray := PhysicsRayQueryParameters3D.new()
 var hush := 0.0                     # seconds spent quietly in the dark
+var dip_v := 0.0
+var lean := Vector3.ZERO            # extra turn of the view: up/down, sideways, tilt. A spring: one soft give, never a shake
+var lean_v := Vector3.ZERO
+var lean_to := Vector3.ZERO         # where it rests: a heavy man in the claw pulls you a little to the left
+var sway_v := Vector2.ZERO
+var look_was := Vector2.ZERO
+var running := 0.0
+var wind := 0.0                     # drawing back before a throw
+var since := 9.0                    # seconds since the last slash
+var hand_l: Node3D
 var step_y := 0.0
 var stride := 0.0
 var low := false
 var wedged := 0.0
 var dash := false
 var clasp_cd := 0.0
+var missed := false
 var target: Node = null               # what the Clasp would take now
 var did := {"grab": 0, "throw": 0, "drink": 0, "blast": 0}
 var gone := 0.0
@@ -53,6 +66,7 @@ func _ready() -> void:
 	cam.add_child(gun)
 	for n in ["Gun", "HandR", "HandL"]:
 		gun.add_child(Mats.pick(GEAR, n, 4))
+	hand_l = gun.get_node("HandL")
 	drum = Mats.pick(GEAR, "Drum", 4)
 	drum.position = Vector3(0, .012, -.045)
 	gun.add_child(drum)
@@ -73,7 +87,6 @@ func _unhandled_input(e: InputEvent) -> void:
 		var k := .0019 * sens * lerpf(1, .6, aim)
 		yaw -= e.relative.x * k
 		pitch = clampf(pitch - e.relative.y * k, -1.45, 1.45)
-		sway += e.relative * .00035
 
 func act(n: String) -> bool:
 	return bot.get(n, false) if game.auto else Input.is_action_just_pressed(n)
@@ -107,16 +120,13 @@ func _physics_process(d: float) -> void:
 	fall_v = velocity.y
 	move_and_slide()
 	if is_on_floor() and not was_floor:
-		dip = clampf(-fall_v * .02, .03, .16)
+		dip_v += clampf(-fall_v * .62, .7, 5)
+		limbs.jolt(Vector3(0, fall_v * .30, 0))
 		Fx.ui("step0", -10)
 	was_floor = is_on_floor()
 	var s := Vector3(velocity.x, 0, velocity.z).length()
 	noise = lerpf(noise, 0.0 if crouch else s / 5.0, 1 - exp(-8 * d))
 	if s > .5: game.shove_props(global_position, .34, Vector3(velocity.x, 0, velocity.z))
-	if is_on_floor(): stepped += s * d
-	if stepped > (1.5 if not run else 2.1):
-		stepped = 0
-		Fx.ui("step%d" % (randi() % 4), -22 if crouch else -13 if not run else -9)
 	rays -= d
 	if rays <= 0:
 		rays = .1
@@ -139,19 +149,26 @@ func _place_cam() -> void:
 	cam.global_position = eye()
 	cam.rotation = Vector3(pitch, yaw, 0)
 
-## A damped spring in small exact steps: the same at any frame rate.
-func _springs(d: float) -> void:
-	var n := ceili(d * 240)
+## Damped springs in small exact steps: the same at any frame rate.
+func _springs(d: float, turn: Vector2) -> void:
+	var n := ceili(d * 240 - .01)
 	var h := d / n
 	for i in n:
 		kick_v += (-kick * 170 - kick_v * 19) * h
 		kick += kick_v * h
 		rec_v += (-rec * 190 - rec_v * 17) * h
 		rec += rec_v * h
+		dip_v += (-dip * 200 - dip_v * 22) * h
+		dip += dip_v * h
+		lean_v += ((lean_to - lean) * 90 - lean_v * 13) * h
+		lean += lean_v * h
+		sway_v += ((turn - sway) * 170 - sway_v * 18) * h
+		sway += sway_v * h
 
 func _process(d: float) -> void:
 	if game.over and hp > 0: return
 	d = minf(d, .05)
+	if d <= 0: return
 	var up := hp > 0
 	var free := lerpf(1, .55, aim)
 	if up and not game.auto:
@@ -160,35 +177,50 @@ func _process(d: float) -> void:
 		var c := g * lerpf(.35, 1.0, g)          # fine near the middle, quick at the edge
 		yaw -= st.x * c * 3.6 * sens * d * free
 		pitch = clampf(pitch - st.y * c * 2.4 * sens * d * free, -1.45, 1.45)
-		sway += st * c * d * .12
 	if up: _hands(d)
 	# ---- eyes
-	var s := Vector3(velocity.x, 0, velocity.z).length()
-	bob += s * d * (2.05 if not crouch else 2.6)
-	stride = lerpf(stride, clampf(s / 5, 0, 1) if is_on_floor() else 0.0, 1 - exp(-10 * d))
+	var flat := Vector3(velocity.x, 0, velocity.z)
+	var s := flat.length()
+	var ground := is_on_floor()
+	running = lerpf(running, 1.0 if dash and s > 4.2 and ground and shot_cd < -.35 and reload <= 0 else 0.0, 1 - exp(-7 * d))
+	stride = lerpf(stride, clampf(s / 5, 0, 1) if ground else 0.0, 1 - exp(-10 * d))
+	# one step is half a round of bob: the foot lands when it passes a multiple of PI, and there the view is lowest
+	if ground:
+		var was := floori(bob / PI)
+		bob += s * d * PI / (2.1 if dash else 1.5)
+		if floori(bob / PI) != was: Fx.ui("step%d" % (randi() % 4), -22 if crouch else -13 if not dash else -9)
 	height = lerpf(height, (1.05 if crouch else 1.66) if up else .35, 1 - exp(-(11 if up else 5) * d))
-	dip = lerpf(dip, 0, 1 - exp(-9 * d))
-	shake = maxf(0, shake - d * 3)
-	_springs(d)
-	sway = sway.lerp(Vector2.ZERO, 1 - exp(-9 * d)).limit_length(.05)
+	var turn := Vector2(look_was.x - yaw, look_was.y - pitch) / d       # how fast you look round: the gun trails behind
+	look_was = Vector2(yaw, pitch)
+	lean_to = Vector3(-.006, 0, .016) * smoothstep(0, .5, hold_t) if holding is Clockman else Vector3.ZERO
+	_springs(d, (turn * .013).limit_length(.045))
 	# between two physics steps, so walking is smooth at any frame rate; the kerb is a soft rise
 	var base := get_global_transform_interpolated().origin
 	step_y = lerpf(step_y, base.y, 1 - exp(-(14 if is_on_floor() else 60) * d))
 	base.y = step_y
-	cam.rotation = Vector3(pitch + kick + sin(shake * 40) * shake * .012, yaw + cos(shake * 33) * shake * .008, -clampf(velocity.dot(cam.global_basis.x), -4, 4) * .0022)
-	cam.global_position = base + Vector3(0, height - dip + sin(bob * 2) * .016 * stride, 0) + cam.global_basis.x * sin(bob) * .012 * stride
+	cam.rotation = Vector3(pitch + kick + lean.x, yaw + lean.y, lean.z - clampf(velocity.dot(cam.global_basis.x), -4, 4) * .0022)
+	cam.global_position = base + Vector3(0, height - dip - cos(bob * 2) * .015 * stride, 0) + cam.global_basis.x * sin(bob) * .012 * stride
 	var a := down("aim") and reload <= 0 and up
 	aim = lerpf(aim, 1.0 if a else 0.0, 1 - exp(-14 * d))
 	cam.fov = lerpf(74, 60, aim)
+	# ---- limbs hang from the same back: they give with each step, a little later than the view
+	var side := clampf(velocity.dot(cam.global_basis.x), -4, 4)
+	limbs.gait = Vector3(sin(bob - .5) * .020 * stride - side * .012, cos(bob * 2 - 1.1) * .018 * stride + running * .03, running * .10)
 	# ---- gun
-	var rl := sin(clampf(1 - reload / 1.1, 0, 1) * PI) if reload > 0 else 0.0
-	rl = rl * rl * (3 - 2 * rl)
 	var p := Vector3(.20, -.185, -.42).lerp(Vector3(0, -.090, -.36), aim)
 	var am := stride * (1 - aim * .8)
 	gone = lerpf(gone, 0.0 if up else 1.0, 1 - exp(-5 * d))
-	gun.position = p + Vector3(-sway.x + sin(bob) * .010 * am, sway.y - cos(bob * 2) * .005 * am - rl * .10 - dip * .3 - gone * .5 + sin(limbs.t * 1.3) * .002, rec.z)
-	gun.rotation = Vector3(rec.x - rl * .75 + sway.y * 1.5, -sway.x * 2 + .03 * (1 - aim), rl * .55 - sway.x * 2.5)
-	drum_a = lerpf(drum_a, float(6 - ammo) * PI / 3 + (TAU if reload > 0 else 0.0), 1 - exp(-18 * d))
+	# reload: tip and open, a short knock when the drum drops in, back up with a flick
+	var q := clampf(1 - reload / 1.1, 0, 1) if reload > 0 else 1.0
+	var tilt := smoothstep(0, .26, q) * (1 - smoothstep(.70, 1.0, q)) if reload > 0 else 0.0
+	var away := smoothstep(.08, .30, q) * (1 - smoothstep(.42, .60, q)) if reload > 0 else 0.0
+	var breath := sin(limbs.t * 1.3)
+	var run := running * (1 - aim)
+	gun.position = p + Vector3(-sway.x * .9 + sin(bob - .35) * .010 * am, sway.y * .8 + cos(bob * 2 - .7) * -.007 * am - tilt * .055 - dip * .35 - gone * .5 + breath * .002 - run * .035, rec.z + run * .03)
+	gun.rotation = Vector3(rec.x - tilt * .42 + sway.y * 1.6 - run * .20 + breath * .003, -sway.x * 2 + .03 * (1 - aim) + run * .22 + tilt * .16, tilt * .50 - sway.x * 2.5 + rec.y + run * .12 + sin(bob - .6) * .014 * am)
+	hand_l.position = Vector3(-.05, -.17, .10) * away      # the left hand fetches the shells
+	hand_l.rotation = Vector3(-.5, .2, .3) * away
+	drum_a = lerpf(drum_a, float(6 - ammo) * PI / 3 + (TAU if reload > 0 and q > .45 else 0.0), 1 - exp(-18 * d))
 	drum.rotation.z = drum_a
 	hammer.rotation.x = -.6 * clampf(shot_cd * 5, 0, 1)
 	hurt_t = maxf(0, hurt_t - d * 1.6)
@@ -208,7 +240,9 @@ func _clear_line(a: Vector3, b: Vector3) -> Dictionary:
 func _hands(d: float) -> void:
 	shot_cd -= d
 	if reload > 0:
+		var before := reload
 		reload -= d
+		if before > .52 and reload <= .52: rec_v += Vector3(1.3, .5, .25)     # the drum knocks home
 		if reload <= 0:
 			ammo = 6
 	if act("shoot") and reload <= 0 and shot_cd <= 0:
@@ -227,7 +261,8 @@ func shoot() -> void:
 	shot_cd = .26
 	Fx.ui("shot%d" % (randi() % 2), -4)
 	kick_v += .75
-	rec_v += Vector3(5.6, 0, 1.9)
+	rec_v += Vector3(5.6, randf_range(-.9, .5), 1.9)
+	limbs.jolt(Vector3(0, .12, .30))
 	flare = .7
 	rumble(.3, .7, .09)
 	game.on_noise(global_position, NOISE)
@@ -277,23 +312,23 @@ func _limbs(d: float) -> void:
 	var dark := light < .2
 	var far := REACH_DARK if dark else REACH
 	if act("clasp") and cracked <= 0 and (holding or clasp_cd <= 0):
-		if holding: _throw()
+		if holding:
+			if wind <= 0: wind = WIND
 		elif reach == null and drinking == null:
 			reach = _pick(far)
 			reach_t = 0.0
 			Fx.ui("grab" if reach else "slash", -7 if reach else -16)
 			if reach == null:
-				throw_t = .22
-				limbs.want[0] = cam.global_position + ahead() * 2.4 + cam.global_basis.x * -.3
-				limbs.pull[0] = 30.0
-				limbs.carry[0] = Vector2(1, 1)
+				throw_t = .40
+				missed = true
 	if act("fan") and slash_t < 0 and cracked <= 0:
 		slash_t = 0
 		slash_hit = false
-		slash_dir = -slash_dir
+		slash_dir = -slash_dir if since < .4 else 1.0      # first from right to left; a quick second one comes back
 		Fx.ui("slash", -5)
 	if act("blast") and cracked <= 0 and gloam >= 25: blast()
 	limbs.close_want = .25
+	limbs.aim[0] = null
 	if reach != null:
 		if not is_instance_valid(reach) or (reach is Clockman and not reach.alive()):
 			reach = null
@@ -301,17 +336,25 @@ func _limbs(d: float) -> void:
 		else:
 			reach_t += d
 			var p := _point(reach)
-			limbs.want[0] = p
-			limbs.pull[0] = 40.0
-			limbs.carry[0] = Vector2.ZERO
-			limbs.close_want = 0.0
-			if limbs.tip[0].distance_to(p) < .35 or reach_t > .3:
+			var gap: float = limbs.tip[0].distance_to(p)
+			limbs.size = _size(reach)
+			limbs.close_want = -.12                       # fingers spread wide
+			if reach_t < COIL:                            # draws back first
+				limbs.want[0] = cam.global_transform * Vector3(-1.02, .46, -.98)
+				limbs.pull[0] = 24.0
+				limbs.carry[0] = Vector2(1, 1)
+			else:                                         # then strikes, in a flat arc from above
+				limbs.want[0] = p + Vector3.UP * .22 * clampf((gap - .5) * .5, 0, 1)
+				limbs.pull[0] = 34.0
+				limbs.carry[0] = Vector2.ZERO
+			if reach_t > COIL and gap < .35 or reach_t > .3 + COIL:
 				if reach is Clockman:
 					holding = reach
 					did.grab += 1
 					limbs.vel[0] *= .1                # his weight stops the claw dead before it pulls
 					holding.grab(limbs.tip[0] + limbs.dirs[0] * .16)
-					shake = .25
+					wind = 0
+					lean_v += Vector3(-.10, -.05, .16)        # his weight comes onto your back
 					rumble(.5, .3, .15)
 					game.whisper("ours.", .25)
 				elif reach is Lamp:
@@ -321,12 +364,15 @@ func _limbs(d: float) -> void:
 				else:
 					holding = reach
 					holding.take()
+					wind = 0
+					limbs.vel[0] *= .3
 				reach = null
 				hold_t = 0
 	elif drinking != null:
 		hold_t += d
 		limbs.want[0] = drinking.head.global_position + Vector3(0, -.22, 0)
-		limbs.close_want = .8
+		limbs.close_want = .82 + sin(hold_t * 23) * .10    # it swallows
+		limbs.pull[0] = 26.0
 		gloam = minf(100, gloam + 62 * d)
 		drinking.light.light_energy = 9.0 * (1 - hold_t / .55)
 		if hold_t > .55:
@@ -343,22 +389,47 @@ func _limbs(d: float) -> void:
 		else:
 			hold_t += d
 			limbs.close_want = 1.0
+			limbs.size = _size(holding)
 			var man := holding is Clockman
 			# a grown man is heavy: he comes in slowly and trails a little when you turn
 			limbs.pull[0] = lerpf(7.0, 15.0, smoothstep(0, .9, hold_t)) if man else 24.0
 			limbs.carry[0] = Vector2(1, .55 if man else .8)
-			var hp3 := cam.global_position + Basis(Vector3.UP, yaw) * (Basis(Vector3.RIGHT, pitch * .6) * (Vector3(-.78, .16, -1.95) if man else Vector3(-.62, -.05, -1.35)))
-			if man: hp3.y = maxf(hp3.y, global_position.y + 1.72)
+			var hp3 := cam.global_position + Basis(Vector3.UP, yaw) * (Basis(Vector3.RIGHT, pitch * .6) * (Vector3(-.78, .16, -1.95) if man else Vector3(-.64, -.03, -1.27)))
+			if man:
+				hp3.y = maxf(hp3.y, global_position.y + 1.72)
+				hp3 += cam.global_basis * Vector3(sin(holding.struggle) * .012, sin(holding.struggle * .83) * .014, 0)   # he fights it
+			else: hp3.y -= .10 * exp(-hold_t * 5) + minf(holding.mass, 9) * .008      # things sag by their weight
+			if wind > 0:                                  # drawn back over the shoulder before it flies
+				hp3 += cam.global_basis * Vector3(-.24, .16, .55)
+				limbs.pull[0] = 21.0
 			hp3 = _clear(hp3)
 			limbs.want[0] = hp3
 			if man: holding.grip = limbs.tip[0] + limbs.dirs[0] * .16
 			else:
-				holding.linear_velocity = (limbs.tip[0] + limbs.dirs[0] * .22 - holding.global_position) * 22
+				holding.linear_velocity = (limbs.tip[0] + limbs.dirs[0] * (.10 + holding.wide * .95) - holding.global_position) * 22
 				holding.angular_velocity *= .92
-			if man and hold_t > HOLD_TIME: _throw()
+			if wind > 0:
+				wind -= d
+				if wind <= 0: _throw()
+			elif man and hold_t > HOLD_TIME: wind = WIND
 	elif throw_t > 0:
 		throw_t -= d
+		limbs.carry[0] = Vector2(1, 1)
+		if missed:                                        # snaps at nothing
+			if throw_t > .33:
+				limbs.want[0] = cam.global_transform * Vector3(-1.02, .46, -.98)
+				limbs.pull[0] = 24.0
+			else:
+				limbs.want[0] = cam.global_transform * Vector3(-.42, .02 + throw_t * .5, -2.3)
+				limbs.pull[0] = 26.0
+			limbs.size = .06
+			limbs.close_want = -.12 if throw_t > .17 else 1.0
+		else:                                             # follows through past the point where it let go, and sinks
+			limbs.want[0] = cam.global_transform * Vector3(-.50, .34 - (.36 - throw_t) * 1.1, -1.95)
+			limbs.pull[0] = 17.0
+			limbs.close_want = -.10
 		if throw_t <= 0:
+			missed = false
 			limbs.want[0] = null
 	else: limbs.want[0] = null
 	_slash(d)
@@ -401,7 +472,9 @@ func lost(n: Node) -> void:
 func _throw() -> void:
 	var dir := (ahead() + Vector3.UP * .10).normalized()
 	Fx.ui("throw", -3)
-	shake = .35
+	lean_v += Vector3(-.16, -.10, -.22)
+	wind = 0
+	missed = false
 	if holding is Clockman:
 		did.throw += 1
 		holding.release(dir * THROW)
@@ -412,30 +485,38 @@ func _throw() -> void:
 		holding.linear_velocity = dir * (17 if holding.mass < 4 else 14)
 		holding.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-4, 4), randf_range(-6, 6))
 	holding = null
-	throw_t = .24
+	throw_t = .36
 	clasp_cd = CLASP_REST
-	limbs.want[0] = cam.global_position + dir * 2.7 + cam.global_basis.x * -.35
-	limbs.pull[0] = 34.0
-	limbs.carry[0] = Vector2(1, 1)
 	rumble(.6, .6, .12)
 
 func _slash(d: float) -> void:
 	if slash_t < 0:
+		since += d
 		limbs.want[1] = null
+		limbs.aim[1] = null
 		limbs.spread_want = 0.0
-		limbs.fan_up_want = Vector3.UP
+		limbs.fan_up_want = null
 		return
 	slash_t += d
 	var b := cam.global_basis
-	var k := clampf((slash_t - .07) / .17, 0, 1)
+	# cock (.05 s), cut (.05 to .19; the tip runs a moment behind, so it meets him at .18), carry on, fold and go home
+	var k := clampf((slash_t - .05) / .14, 0, 1)
 	k = k * k * (3 - 2 * k)
-	var x := lerpf(1.10, -.50, k if slash_dir > 0 else 1 - k)
-	var y := lerpf(.34, -.62, k)
-	limbs.want[1] = cam.global_position + b * Vector3(x, y, -1.25 - (1 - x * x) * .45)
-	limbs.pull[1] = 46.0
+	var on := clampf((slash_t - .23) / .27, 0, 1)
+	var e1: Vector3
+	var way: Vector3
+	if slash_dir > 0:
+		e1 = Vector3(1.06, .52, -1.12).lerp(Vector3(-.46, -.38, -1.25), k) + Vector3(.10, -.05, -.02) * sin(k * PI) + Vector3(-.16 + .50 * on, -.10, .08) * on
+		way = _arc(Vector3(.62, .72, -.30), Vector3(-.12, .30, -.95), Vector3(-.88, -.05, -.48), k)
+	else:
+		e1 = Vector3(-.60, .16, -1.08).lerp(Vector3(.98, -.22, -1.30), k) + Vector3(0, .12, -.18) * sin(k * PI) + Vector3(.14, -.06, .10) * on
+		way = _arc(Vector3(-.80, .52, -.30), Vector3(.10, .34, -.94), Vector3(.84, .06, -.54), k)
+	limbs.want[1] = cam.global_transform * e1
+	limbs.aim[1] = b * way
+	limbs.pull[1] = 60.0 if slash_t < .22 else 22.0
 	limbs.carry[1] = Vector2(1, 1)
-	limbs.spread_want = 1.0 if slash_t < .36 else 0.0
-	limbs.fan_up_want = (b * Vector3(.50 * slash_dir, .80, .62)).normalized()   # tilted, so you see the glass and not its edge
+	limbs.spread_want = 1.0 if slash_t > .03 and slash_t < .37 else 0.0
+	limbs.fan_up_want = (b * Vector3(-.10 * slash_dir, .35, .95).lerp(Vector3(.50 * slash_dir, .80, .62), k)).normalized()   # tilted, so you see the glass and not its edge
 	if slash_t > .18 and not slash_hit:
 		slash_hit = true
 		var any := false
@@ -465,9 +546,17 @@ func _slash(d: float) -> void:
 				l.smash(ahead())
 		if any:
 			Fx.ui("hit", -5)
-			shake = .5
+			lean_v += Vector3(.03, .10 * slash_dir, .14 * slash_dir)      # the view gives along with the blow
 			game.hitstop(.045)
-	if slash_t > .50: slash_t = -1
+	if slash_t > .50:
+		slash_t = -1
+		since = 0
+
+static func _arc(a: Vector3, b: Vector3, c: Vector3, k: float) -> Vector3:
+	return (a.lerp(b, k).lerp(b.lerp(c, k), k)).normalized()
+
+## Half the width of what the claw has to close on.
+func _size(n: Node) -> float: return .19 if n is Clockman else .12 if n is Lamp else n.wide
 
 ## Within reach of the open Fan, in front of you.
 func _in_arc(v: Vector3) -> bool:
@@ -480,7 +569,8 @@ func blast() -> void:
 	var pw := gloam / 100.0
 	gloam = 0
 	Fx.ui("blast", -1)
-	shake = 1
+	lean_v += Vector3(.35, 0, 0)
+	limbs.jolt(Vector3(0, .5, 1.6))
 	Fx.light(cam.global_position + ahead() * .8, Color("8fb0ff"), 16, 18)
 	game.flash_screen(.75 * pw + .2)
 	flare = 1.5
@@ -506,8 +596,10 @@ func hurt(n: float, from: Vector3) -> void:
 	rumble(.4, .8, .15)
 	hurt_t = 1
 	hurt_from = from
-	shake = .7
-	kick_v -= .25
+	var at := cam.global_basis.inverse() * (from - cam.global_position).normalized()
+	lean_v += Vector3(-.22, .10 * at.x, .30 * at.x)      # thrown away from where it came from
+	rec_v += Vector3(-1.4, .8 * at.x, .5)
+	limbs.jolt(Vector3(-at.x, -.5, -at.z) * .8)
 	Fx.ui("hurt", -7)
 	if hp <= 0:
 		hp = 0

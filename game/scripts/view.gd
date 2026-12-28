@@ -1,7 +1,7 @@
 extends Node3D
 ## Picture taker for reviews: --view name:x,y,z,yaw,pitch[;name:...]
 func _ready() -> void:
-	var s := Street.new(); add_child(s); var c := Camera3D.new(); c.fov = 72; add_child(c); c.current = true; _man(Vector3(-1.7, 0, -23.4), -2.75); _man(Vector3(2.3, 0, -33), 2.6)
+	var s := Street.new(); add_child(s); s.add_child(Dress.new()); var c := Camera3D.new(); c.fov = 72; add_child(c); c.current = true; _man(Vector3(-1.7, 0, -23.4), -2.75); _man(Vector3(2.3, 0, -33), 2.6)
 	for a in OS.get_cmdline_user_args():
 		if not a.contains(":"): continue
 		for v in a.split(";"):

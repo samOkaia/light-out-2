@@ -4,6 +4,9 @@ signal went_dark(lamp: Lamp, how: String)
 const RADIUS := 7.6
 var alive := true; var whole := true; var light := SpotLight3D.new(); var fill := OmniLight3D.new(); var model: Node3D; var glows: Array[MeshInstance3D] = []
 var head := Area3D.new()
+var swing: MeshInstance3D                  # the lamp itself, moving
+var still: MeshInstance3D                  # its shadow when far away
+var look := randf() * .25
 
 func _ready() -> void:
 	add_to_group("lamps")
@@ -17,6 +20,18 @@ func _ready() -> void:
 	ap.seek(randf() * 4)
 	for m: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		glows.append(m)
+		if m.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF: continue
+		# the hanging head sways, and its cage throws moving bars on the street. Far away nobody sees that, but it would have
+		# every lamp shadow drawn anew in every frame: there a still copy casts instead
+		var s := MeshInstance3D.new()
+		s.mesh = m.mesh
+		for i in m.mesh.get_surface_count(): s.set_surface_override_material(i, m.get_surface_override_material(i))
+		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		m.get_parent().add_child(s)
+		s.global_transform = m.global_transform
+		s.visible = false
+		swing = m
+		still = s
 	light.position = Vector3(0, 3.92, 1.15)
 	light.rotation.x = -PI / 2
 	light.light_color = Color("ffb060")
@@ -26,6 +41,10 @@ func _ready() -> void:
 	light.spot_attenuation = 0.8
 	light.shadow_enabled = true
 	light.shadow_bias = .04
+	light.distance_fade_enabled = true        # the light itself never fades; its shadow does where it is a few pixels
+	light.distance_fade_begin = 90
+	light.distance_fade_shadow = 26
+	light.distance_fade_length = 8
 	add_child(light)
 	fill.position = Vector3(0, 3.6, 1.15)
 	fill.light_color = Color("ff9a48")
@@ -50,6 +69,17 @@ func _ready() -> void:
 	head.add_child(hc)
 	add_child(head)
 	head.set_meta("lamp", self)
+
+func _process(d: float) -> void:
+	look -= d
+	if look > 0 or still == null: return
+	look = .25
+	var c := get_viewport().get_camera_3d()
+	if c == null: return
+	var l := c.global_position.distance_to(head.global_position)
+	if still.visible == (l > (15.0 if still.visible else 17.0)): return
+	still.visible = not still.visible
+	swing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if still.visible else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 func ground_point() -> Vector3: return to_global(Vector3(0, 0, 1.15))
 

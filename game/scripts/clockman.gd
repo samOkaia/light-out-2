@@ -9,6 +9,7 @@ static func _next_model() -> PackedScene:
 	born += 1
 	var f := "res://assets/cast/%s.glb" % CREW[born % CREW.size()]
 	return load(f) if ResourceLoader.exists(f) else load("res://assets/clockman.glb")
+const ROOM := AABB(Vector3(-1.3, -.5, -1.3), Vector3(2.6, 3.0, 2.6))
 const BALL := Vector3(0, -.07, -.13)       # ball of the foot, seen from the ankle
 const LEG := .855                          # thigh + shin, almost straight
 const NECK := 1.50                         # height at which the claw holds him
@@ -21,6 +22,7 @@ const RUN := 3.9
 const AIM_TIME := .60
 const SEES_IN_DARK := 5.5                  # how near he must be to see you standing in the dark
 
+var dummy := false                         # only stands there (speed test)
 var asleep := false                        # built at the start, waiting for his entrance
 var state := S.PATROL
 var hp := 100.0
@@ -85,6 +87,9 @@ var smooth := Settle.new()
 var bones := {}
 var thrown := 0.0
 var ember := false
+var lying := false                         # at rest: no work at all
+var beat := randi() % 4
+var owed := 0.0                            # time not yet shown in his pose
 # look
 var lens := 0.0
 var flash := 0.0
@@ -102,7 +107,8 @@ func _ready() -> void:
 	shape.shape.height = 1.85
 	shape.position.y = .93
 	add_child(shape)
-	model = _next_model().instantiate()
+	var scene := _next_model()
+	model = scene.instantiate()
 	model.top_level = true
 	model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(model)
@@ -111,13 +117,18 @@ func _ready() -> void:
 	body.setup(sk)
 	for m: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		meshes.append(m)
-		m.custom_aabb = AABB(Vector3(-2.2, -2, -2.2), Vector3(4.4, 5, 4.4))
+	Lean.dress(model, scene.resource_path, meshes)
+	_box(ROOM)
 	process_priority = 20                     # after the player and the limbs, so a held man never trails the claw
 	yaw_was = yaw
 	base = global_position
 	reset_physics_interpolation()
 	stand()
 	settle()
+
+## The space he may fill. Tight, because every light and picture whose space it touches draws him, and its near side decides how fine.
+func _box(a: AABB) -> void:
+	for m in meshes: m.custom_aabb = a
 
 ## Puts both feet under him at once (birth, tests).
 func stand() -> void:
@@ -165,7 +176,7 @@ func _physics_process(d: float) -> void:
 	if alert_in > 0:
 		alert_in -= d
 		if alert_in <= 0: alert(false)
-	_senses(d)
+	if not dummy: _senses(d)
 	var mv := Vector3.ZERO
 	var face := yaw
 	var top := WALK
@@ -435,7 +446,17 @@ func _process(d: float) -> void:
 		match state:
 			S.DEAD: pass
 			S.HELD: _hang(minf(d, .05))
-			_: _pose(minf(d, .05))
+			_:
+				# behind your back or a street's length away nobody can tell every third or second frame from every frame
+				owed += d
+				beat += 1
+				var c := player.cam.global_position
+				var v := global_position - c
+				var l := v.length()
+				var skip := 3 if l > 5 and v.dot(player.cam.global_basis.z) > l * .1 else (2 if l > 30 else 1)
+				if beat % skip == 0:
+					_pose(minf(owed, .05))
+					owed = 0
 	_shade()
 
 func _shade() -> void:
@@ -692,7 +713,6 @@ func die(v: Vector3, how: String) -> void:
 	hp = 0
 	lens = 0
 	flash = .15
-	for m in meshes: m.custom_aabb = AABB(Vector3(-14, -4, -14), Vector3(28, 10, 28))   # he may fly far from where he stood
 	shape.set_deferred("disabled", true)
 	collision_layer = 0
 	Fx.play("dial" if how == "head" else "hit", middle(), -3)
@@ -701,6 +721,7 @@ func die(v: Vector3, how: String) -> void:
 	sim.physical_bones_start_simulation()
 	for n: String in bones: smooth.add(bones[n], body.id[n])
 	sk.add_child(smooth)
+	_wrap()
 	for n: String in bones:
 		bones[n].linear_velocity = v * (1.15 if n in ["chest", "head"] else .9) + Vector3(randf_range(-.4, .4), 0, randf_range(-.4, .4))
 		bones[n].angular_velocity = Vector3.UP.cross(v) * .25
@@ -717,9 +738,39 @@ func shove(at: Vector3, dir: Vector3) -> void:
 		if b.global_position.distance_to(at) < best.global_position.distance_to(at): best = b
 	best.apply_central_impulse(dir * 26)
 
+## The space round a falling man, a little ahead of him.
+func _wrap() -> void:
+	var inv := model.global_transform.affine_inverse()
+	var a := AABB(inv * bones.chest.global_position, Vector3.ZERO)
+	for b: PhysicalBone3D in bones.values(): a = a.expand(inv * b.global_position)
+	_box(a.grow(1.0 + minf(bones.chest.linear_velocity.length() * .07, 1.2)))
+
+## Lying still, he is a statue: nothing is computed for him and his shadow stays as drawn, until something moves him.
+func _lie(yes: bool) -> void:
+	if lying == yes: return
+	lying = yes
+	if yes:
+		_wrap()
+		var at: Array[Transform3D] = []
+		var inv := sk.global_transform.affine_inverse()
+		for n: String in FLESH: at.append(inv * bones[n].global_transform * bones[n].body_offset.affine_inverse())
+		sk.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_MANUAL
+		var i := 0
+		for n: String in FLESH:             # from the hips outward, so each bone finds its parent in place
+			sk.set_bone_global_pose(body.id[n], at[i])
+			i += 1
+	else:
+		smooth.fresh()
+		sk.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_IDLE
+
 func _fallen(d: float) -> void:
 	st += d
+	beat += 1
+	if lying:
+		if beat % 4 == 0 and not PhysicsServer3D.body_get_state(bones.chest.get_rid(), PhysicsServer3D.BODY_STATE_SLEEPING): _lie(false)
+		return
 	smooth.step()
+	if beat % 4 == 0: _wrap()
 	if thrown > 0:
 		thrown -= d
 		var v: Vector3 = bones.chest.linear_velocity
@@ -738,3 +789,4 @@ func _fallen(d: float) -> void:
 	if not ember and (st > 2.5 or st > .7 and bones.chest.linear_velocity.length() < 1.2):
 		ember = true
 		game.drop_ember(middle())
+	if ember and thrown <= 0 and smooth.still > 20 and PhysicsServer3D.body_get_state(bones.chest.get_rid(), PhysicsServer3D.BODY_STATE_SLEEPING): _lie(true)

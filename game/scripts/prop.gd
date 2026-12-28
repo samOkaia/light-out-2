@@ -28,6 +28,7 @@ func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 1 | 2 | 32
 	add_child(Mats.pick(GEAR, kind))
+	Lean.still(self)
 	var c := CollisionShape3D.new()
 	if kind == "Crate":
 		c.shape = BoxShape3D.new()

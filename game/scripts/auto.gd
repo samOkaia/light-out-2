@@ -36,8 +36,8 @@ var fought := -9.0
 var eyes_on: Clockman
 var log_on := false
 var log_t := 0.0
-var cost := Vector2.ZERO
-var cost_n := 0
+var cost := PackedInt32Array()              # microseconds of each frame (without a picture: script, physics, engine)
+var tick := 0
 
 func _ready() -> void:
 	g = get_parent()
@@ -50,8 +50,7 @@ func _ready() -> void:
 		if a.begins_with("--shots="): shots = float(a.get_slice("=", 1))
 		if a.begins_with("--name="): tag = a.get_slice("=", 1)
 		if a == "--log": log_on = true
-	rng.seed = sd
-	seed(sd)
+	rng.seed = sd                            # game.gd has already seeded the men with the same number
 
 func _process(d: float) -> void:
 	if shots > 0:
@@ -70,8 +69,9 @@ func _process(d: float) -> void:
 		_report()
 		return
 	if d <= 0: return
-	cost += Vector2(Performance.get_monitor(Performance.TIME_PROCESS), Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS))
-	cost_n += 1
+	var now := Time.get_ticks_usec()
+	if tick > 0: cost.append(now - tick)
+	tick = now
 	for k in ["shoot", "clasp", "fan", "blast", "jump", "reload"]: p.bot[k] = false
 	fire_t -= d
 	clasp_t -= d
@@ -297,7 +297,11 @@ func _shot() -> void:
 	shot_n += 1
 
 func _report() -> void:
-	print("COST process %.2f ms, physics %.2f ms (average of samples)" % [cost.x / maxf(1, cost_n) * 1000, cost.y / maxf(1, cost_n) * 1000])
+	# TIME_PROCESS and TIME_PHYSICS_PROCESS only give the worst frame of each second, so frames are timed here
+	cost.sort()
+	var sum := 0
+	for c in cost: sum += c
+	if cost.size() > 0: print("COST whole frame without drawing: average %.2f ms, middle %.2f, worst 1%% %.2f, worst %.2f (%d frames)" % [sum / 1000.0 / cost.size(), cost[cost.size() / 2] / 1000.0, cost[cost.size() * 99 / 100] / 1000.0, cost[-1] / 1000.0, cost.size()])
 	var guns := 0
 	for k: String in g.by: guns += g.by[k]
 	print("AUTO %s: %s in %.1f s | kills %d %s, left %d | lamps drunk %d broken %d | damage %d, lowest health %d | fighting %.1f s, within 4 m %d%% | grabs %d | in the dark %.0f s | stuck %d" % [style, "WON" if g.won else ("LOST" if g.over else "TIME OUT"), g.time, g.kills, g.by, g.men.size(), g.drunk, g.broke, g.taken, low, fight, roundi(100 * close / maxf(fight, .01)), grabs, dark_t, stuck])

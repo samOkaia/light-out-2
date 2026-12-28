@@ -15,4 +15,6 @@ if ! command -v godot >/dev/null; then
   D=~/.local/share/godot/export_templates/$TV; mkdir -p "$D"
   unzip -qoj Godot_v${GV}_export_templates.tpz templates/macos.zip templates/version.txt -d "$D"
 fi
+# The surfaces, scanned props and characters are not in git: fetch and convert them (free downloads)
+cd "$(dirname "$0")/.."; for s in textures real cast; do /opt/bl/bin/python assets_src/make_$s.py; done
 godot --version

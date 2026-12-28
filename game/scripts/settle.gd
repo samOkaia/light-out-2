@@ -22,6 +22,13 @@ func step() -> void:
 	still = still + 1 if move < 1e-9 else 0
 	active = still < 3                        # at rest the engine's own pose is the same one
 
+## He was moved again after lying still.
+func fresh() -> void:
+	still = 0
+	for i in bones.size():
+		was[i] = bones[i].global_transform
+		now[i] = was[i]
+
 func _process_modification_with_delta(_d: float) -> void:
 	var sk := get_skeleton()
 	var inv := sk.global_transform.affine_inverse()
